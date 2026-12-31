@@ -2,6 +2,9 @@ module github.com/juanMaAV92/go-utils
 
 go 1.25.0
 
+// La librería sigue en v0.8: la v1 ya no recibe cambios.
+retract [v1.0.0, v1.2.2]
+
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/labstack/echo/v4 v4.15.1
