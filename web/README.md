@@ -15,7 +15,7 @@ mux.Handle("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) error
 })
 
 srv := web.NewServer(":8080", mux, log)
-srv.OnClose("telemetry", shutdown) // cualquier func(ctx) error; si no lo es, envuélvela
+srv.OnClose("db", db.Close) // cualquier func(ctx) error, como la de postgres
 err := srv.Run(ctx) // hasta SIGINT o SIGTERM
 ```
 
