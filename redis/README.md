@@ -24,6 +24,7 @@ user, err := redis.GetOrSet(ctx, cache, "user:"+id, func(ctx context.Context) (U
 - El `ctx` de la función se cancela cuando ya nadie espera el resultado, no cuando se va el primero.
 - Un error de la función se devuelve tal cual y no se guarda.
 - Si lo guardado no se puede leer como ese tipo, por ejemplo tras cambiar el struct, se calcula de nuevo y queda un `Warning`.
+- Quien se une a un cálculo en curso usa el TTL y las opciones del que lo empezó: usa las mismas opciones siempre que uses la misma llave.
 - Un fallo de Redis es un error, salvo con `WithSourceOnError`: entonces responde la función. Úsalo solo si la fuente aguanta todas las peticiones. Si Redis no rechaza la conexión sino que no contesta, primero se agotan los reintentos: varias veces `REDIS_READ_TIMEOUT`.
 - **No lo llames dentro de una transacción de base de datos:** los demás recibirían, y Redis guardaría, datos sin confirmar.
 

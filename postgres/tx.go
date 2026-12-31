@@ -40,6 +40,10 @@ func ReadOnly() TxOption {
 // RetryConflicts runs the whole function again, up to that many attempts in all, if
 // Postgres cancels it because of another transaction: a serialization failure or a
 // deadlock. Whatever fn does outside the database happens again too.
+//
+// It waits a little longer before each attempt, from 10 ms up to 1 s. The conflict lasts
+// until the COMMIT of the other transaction is on disk, so 5 attempts, which wait some
+// 150 ms at most, may not be enough if the disk is slow.
 func RetryConflicts(attempts int) TxOption {
 	return func(o *txOptions) { o.attempts = attempts }
 }

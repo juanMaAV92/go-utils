@@ -81,7 +81,7 @@ La transacción viaja en el `ctx`: los repositorios la usan sin saberlo. Un erro
 - **Un error de Postgres ignorado**, como un duplicado, no pasa inadvertido: Postgres anula la transacción desde ese fallo, y `Tx` lo devuelve aunque la función devuelva `nil`. Un error que no viene de Postgres (`ErrNotFound`, un argumento o un `NULL` que no cabe en su campo) no anula nada: devuélvelo si no quieres seguir.
 - **`AfterCommit`** corre solo si se confirmó, con la conexión ya libre. No queda guardado en ninguna parte: si el proceso muere justo después de confirmar, se pierde.
 - **`LockTx(ctx, claves...)`** hace esperar a otra transacción con la misma clave, para lo que aún no tiene una fila que bloquear. Pide todas las claves en una sola llamada.
-- **Opciones:** `Isolation(...)`, `ReadOnly()` y `RetryConflicts(n)`, que repite la función completa si choca con otra transacción.
+- **Opciones:** `Isolation(...)`, `ReadOnly()` y `RetryConflicts(n)`, que repite la función completa si choca con otra transacción. El choque dura hasta que el `COMMIT` de la otra llega al disco: con 5 intentos se espera como mucho unos 150 ms, así que pide más si el disco es lento.
 - Con transacciones de **dos bases** anidadas, cada `DB` usa la suya. `AfterCommit`, `LockTx` e `InTx` se refieren a la más interna.
 
 Usa siempre el `ctx` que recibe la función y no lo compartas entre goroutines. Con el `ctx` de afuera, la consulta queda fuera de la transacción.

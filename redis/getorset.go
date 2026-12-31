@@ -18,7 +18,8 @@ type slot struct {
 
 // GetOrSet reads key as a T or, if it is not there, calls fn and stores what it returns.
 // Callers of the same process that miss the same key at the same time share one call,
-// and each gets its own copy of the value.
+// and each gets its own copy of the value. The TTL and the other options are those of the
+// one that started it, so use the same ones wherever you use the same key.
 //
 // The context of fn has the values of the one that started it, and is cancelled when all
 // those waiting have left. Do not call GetOrSet inside a database transaction: the
@@ -78,6 +79,10 @@ func GetOrSet[T any](ctx context.Context, s Store, key string, fn func(ctx conte
 		case errors.Is(err, ErrKeyNotSet): // another process was faster
 			theirs, err := at.read(ctx)
 			if errors.Is(err, ErrKeyNotFound) {
+				return text, nil
+			}
+			if err != nil && o.source {
+				c.warn(ctx, "get_or_set", "what another process stored could not be read", err)
 				return text, nil
 			}
 			return theirs, c.report(ctx, "get", err)

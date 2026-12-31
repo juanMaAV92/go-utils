@@ -3,6 +3,8 @@ package redis
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/juanMaAV92/go-utils/logger"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // value returns a source that counts its calls.
@@ -318,6 +321,63 @@ func TestGetOrSet_NX(t *testing.T) {
 		}, WithNX())
 		if got != "theirs" || err != nil {
 			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+}
+
+// failAfter makes Redis fail from the moment in which a command with that text ends.
+type failAfter struct {
+	text   string
+	failed *atomic.Bool
+}
+
+func (failAfter) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (h failAfter) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if h.failed.Load() {
+			cmd.SetErr(io.ErrUnexpectedEOF)
+			return io.ErrUnexpectedEOF
+		}
+		err := next(ctx, cmd)
+		if strings.Contains(fmt.Sprintf("%s", cmd.Args()), h.text) {
+			h.failed.Store(true)
+		}
+		return err
+	}
+}
+
+func (failAfter) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
+func TestGetOrSet_NXCannotReadTheOther(t *testing.T) {
+	c, log := open(t)
+	var failed atomic.Bool
+	c.Client().AddHook(failAfter{"mine", &failed})
+	for name, s := range map[string]interface {
+		Store
+		Set(ctx context.Context, key string, value any, opts ...SetOption) error
+	}{"cache": c, "group": c.Group("g")} {
+		get := func(key string, opts ...SetOption) (string, error) {
+			defer failed.Store(false)
+			got, err := GetOrSet(t.Context(), s, key, func(ctx context.Context) (string, error) {
+				return "mine", s.Set(ctx, key, "theirs")
+			}, append(opts, WithNX())...)
+			if !failed.Load() {
+				t.Errorf("%s: Redis did not fail", name)
+			}
+			return got, err
+		}
+		if _, err := get("a"); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("%s: without the option it is an error: %v", name, err)
+		}
+		warnings, failures := len(log.Entries(logger.WarningLevel)), len(log.Entries(logger.ErrorLevel))
+		if got, err := get("b", WithSourceOnError()); got != "mine" || err != nil {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+		if len(log.Entries(logger.WarningLevel)) != warnings+1 || len(log.Entries(logger.ErrorLevel)) != failures {
+			t.Errorf("%s: want one warning: %s", name, log.Text())
 		}
 	}
 }
