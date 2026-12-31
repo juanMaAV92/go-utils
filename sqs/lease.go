@@ -20,6 +20,8 @@ var (
 	ErrLeaseLost = errors.New("sqs: the message is no longer reserved")
 	// ErrTooSlow means that MaxProcessingTime passed.
 	ErrTooSlow = errors.New("sqs: the message took longer than MaxProcessingTime")
+	// ErrShutdown means that ShutdownTimeout passed. Start also returns it.
+	ErrShutdown = errors.New("sqs: the shutdown took longer than ShutdownTimeout")
 )
 
 // maxReserved is how long SQS lets a message be reserved since it was received, minus a
@@ -97,8 +99,46 @@ func (c *Consumer) begin(l *lease, cancel context.CancelCauseFunc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	l.cancel = cancel
-	if l.lost != nil {
+	switch {
+	case l.lost != nil:
 		cancel(l.lost)
+	case c.stopping:
+		cancel(ErrShutdown)
+	}
+}
+
+// cancelAll cancels the handlers that are running, in a shutdown.
+func (c *Consumer) cancelAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopping = true
+	for l := range c.held {
+		if l.running && l.cancel != nil {
+			l.cancel(ErrShutdown)
+		}
+	}
+}
+
+// abandon forgets what is still in hand, so that nothing goes on after Start.
+func (c *Consumer) abandon() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for l := range c.held {
+		c.forget(l)
+	}
+}
+
+// giveBack lets others receive the messages at once.
+func (c *Consumer) giveBack(ctx context.Context, msgs []types.Message) {
+	ctx, cancel := context.WithTimeout(ctx, lastTimeout)
+	defer cancel()
+	entries := make([]types.ChangeMessageVisibilityBatchRequestEntry, len(msgs))
+	for i, msg := range msgs {
+		entries[i] = types.ChangeMessageVisibilityBatchRequestEntry{Id: aws.String(strconv.Itoa(i)), ReceiptHandle: msg.ReceiptHandle}
+	}
+	_, err := c.client.ChangeMessageVisibilityBatch(ctx, &awssqs.ChangeMessageVisibilityBatchInput{QueueUrl: &c.cfg.QueueURL, Entries: entries})
+	if err != nil {
+		c.warn(ctx, "sqs.give_back", "the messages will arrive again when their visibility ends", awsclient.Error("sqs: change visibility", err), "messages", len(msgs))
 	}
 }
 

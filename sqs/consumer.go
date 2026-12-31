@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,12 +32,16 @@ const (
 	maxProcessing = 11 * time.Hour
 	// answerTimeout is how long an answer may take after WaitTime.
 	answerTimeout = 30 * time.Second
+	// lastTimeout is what a handler has to return after it is cancelled in a shutdown.
+	lastTimeout = 5 * time.Second
 )
 
 // ConsumerConfig says what to receive and how. The zero value of a field is its default.
 type ConsumerConfig struct {
 	QueueURL string `env:"QUEUE_URL,required"`
 	// MaxMessages is the most that each request asks for, up to 10, which is the default.
+	// In a FIFO queue it is always 1: with more, SQS fills an answer with messages of the
+	// same group, and if the first one fails the rest lose an attempt without being tried.
 	MaxMessages int `env:"MAX_MESSAGES" default:"0"`
 	// WaitTime is how long a request waits for messages, from 1 s to 20 s.
 	WaitTime time.Duration `env:"WAIT_TIME" default:"20s"`
@@ -50,7 +55,8 @@ type ConsumerConfig struct {
 	WorkerPoolSize int `env:"WORKER_POOL_SIZE" default:"10"`
 	// PollErrorBackoff is the wait before trying again what AWS did not do.
 	PollErrorBackoff time.Duration `env:"POLL_ERROR_BACKOFF" default:"1s"`
-	// ShutdownTimeout is how long what was started has to finish.
+	// ShutdownTimeout is how long what was started has to finish. Then it is cancelled, and
+	// has 5 s more.
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" default:"30s"`
 }
 
@@ -72,6 +78,10 @@ func ConsumerConfigFromEnv(prefix string) (ConsumerConfig, error) {
 }
 
 func (cfg ConsumerConfig) withDefaults() (ConsumerConfig, error) {
+	fifo := strings.HasSuffix(cfg.QueueURL, fifoSuffix)
+	if fifo {
+		cfg.MaxMessages = orDefault(cfg.MaxMessages, 1)
+	}
 	cfg.MaxMessages = orDefault(cfg.MaxMessages, maxBatch)
 	cfg.WaitTime = orDefault(cfg.WaitTime, maxWait)
 	cfg.VisibilityTimeout = orDefault(cfg.VisibilityTimeout, 30*time.Second)
@@ -88,6 +98,7 @@ func (cfg ConsumerConfig) withDefaults() (ConsumerConfig, error) {
 	seconds := func(d, least, most time.Duration) bool { return d >= least && d <= most && d%time.Second == 0 }
 	check(cfg.QueueURL != "", "QueueURL is required")
 	check(cfg.MaxMessages >= 1 && cfg.MaxMessages <= maxBatch, "MaxMessages must be from 1 to 10")
+	check(!fifo || cfg.MaxMessages <= 1, "MaxMessages must be 1 in a FIFO queue")
 	check(seconds(cfg.WaitTime, time.Second, maxWait), "WaitTime must be from 1s to 20s, in whole seconds")
 	check(seconds(cfg.VisibilityTimeout, minVisibility, maxVisibility), "VisibilityTimeout must be from 2s to 12h, in whole seconds")
 	check(cfg.MaxProcessingTime > 0 && cfg.MaxProcessingTime <= maxProcessing, "MaxProcessingTime must be up to 11h")
@@ -122,6 +133,7 @@ type Consumer struct {
 	held     map[*lease]struct{} // what is renewed
 	done     []*lease            // processed, waiting to be deleted
 	deleting bool
+	stopping bool // ShutdownTimeout passed
 }
 
 // NewConsumer creates a Consumer. name identifies it in logs and traces. log is optional,
@@ -158,7 +170,9 @@ func (c *Consumer) warn(ctx context.Context, step, message string, err error, fi
 }
 
 // Start receives and processes messages until ctx ends, and then waits for what was
-// started. It can be called only once.
+// started, up to ShutdownTimeout and 5 s more. It returns nil if all of it finished, and
+// ErrShutdown if not: even if a handler ignores that it was cancelled. It can be called
+// only once.
 //
 // It asks only for the messages it can process right away, and keeps each one reserved
 // until it is deleted.
@@ -169,15 +183,36 @@ func (c *Consumer) Start(ctx context.Context) error {
 	// What was started goes on when ctx ends.
 	work, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer c.wg.Wait()
+	defer c.abandon()
 	defer stop()
 	c.wg.Go(func() { c.keep(work) })
 
 	for c.receive(ctx, work) {
 	}
-	for range cap(c.slots) {
-		c.slots <- struct{}{}
+	free := c.drain(0, c.cfg.ShutdownTimeout)
+	if free == cap(c.slots) {
+		return nil
 	}
-	return nil
+	c.cancelAll()
+	if left := cap(c.slots) - c.drain(free, lastTimeout); left > 0 {
+		return fmt.Errorf("%w: %d messages were still in hand", ErrShutdown, left)
+	}
+	return ErrShutdown
+}
+
+// drain takes the slots as they are freed, until it has all of them or the time passes.
+// It returns how many it has.
+func (c *Consumer) drain(free int, limit time.Duration) int {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	for ; free < cap(c.slots); free++ {
+		select {
+		case c.slots <- struct{}{}:
+		case <-timer.C:
+			return free
+		}
+	}
+	return free
 }
 
 // receive makes one request, for as many messages as free slots, and starts to process
@@ -201,11 +236,22 @@ func (c *Consumer) receive(ctx, work context.Context) bool {
 	for range free - len(msgs) {
 		<-c.slots
 	}
+	if ctx.Err() != nil {
+		if len(msgs) > 0 {
+			c.wg.Go(func() {
+				c.giveBack(work, msgs)
+				for range msgs {
+					<-c.slots
+				}
+			})
+		}
+		return false
+	}
 	for _, msg := range msgs {
 		l := c.hold(work, msg)
 		go c.process(work, l)
 	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		if c.log != nil {
 			c.log.Error(ctx, "sqs.receive", "failed, trying again later", "consumer", c.name, "wait", c.cfg.PollErrorBackoff.String(), "error", err.Error())
 		}
@@ -264,6 +310,9 @@ func (c *Consumer) process(ctx context.Context, l *lease) {
 			}
 			return fmt.Errorf("%w: %w", lost, err)
 		}
+		if err != nil && errors.Is(context.Cause(ctx), ErrShutdown) && !errors.Is(err, ErrShutdown) {
+			return fmt.Errorf("%w: %w", ErrShutdown, err)
+		}
 		return err
 	})
 }
@@ -283,11 +332,16 @@ func (c *Consumer) call(ctx context.Context, body []byte, call *awsclient.Call) 
 func (c *Consumer) finish(ctx context.Context, l *lease, err error) {
 	c.mu.Lock()
 	l.running = false
+	back := false
 	if err != nil && !l.over {
 		c.forget(l)
+		back = c.stopping
 	}
 	over := l.over
 	c.mu.Unlock()
+	if back { // it was cancelled, so it did not fail by itself
+		c.giveBack(ctx, []types.Message{l.msg})
+	}
 	if over {
 		<-c.slots
 		return
