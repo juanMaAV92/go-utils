@@ -159,6 +159,16 @@ func TestAccessLog_HidesCredentials(t *testing.T) {
 	}
 }
 
+func TestAccessLog_SensitiveKeysAddUp(t *testing.T) {
+	log := &logtest.Recorder{}
+	serve(accessMux(log, WithSensitiveKeys("email"), WithSensitiveKeys("phone")), "GET", "/users/7?email=a@x.com&phone=300123&code=hunter2", "")
+	for _, secret := range []string{"a@x.com", "300123", "hunter2"} {
+		if strings.Contains(log.Text(), secret) {
+			t.Errorf("%s is in %s", secret, log.Text())
+		}
+	}
+}
+
 func TestAccessLog_SkipPaths(t *testing.T) {
 	log := &logtest.Recorder{}
 	m := accessMux(log, SkipPaths("/health/live", "/health/ready"))

@@ -15,6 +15,17 @@ var defaultKeys = []string{
 	"secret_access_key", "aws_secret_access_key", "x_amz_signature", "x_amz_credential", "x_amz_security_token",
 }
 
+// inURL tells whether a name is a credential only in a URL: the code of an OAuth
+// callback, or the key and the signature of a link. Elsewhere, as in the code of an
+// error, those names are ordinary, and so are longer ones such as country_code.
+func inURL(name string) bool {
+	switch strings.ToLower(name) {
+	case "code", "key", "sig", "signature":
+		return true
+	}
+	return false
+}
+
 // defaultFolded holds the default names in folded form, to find them at the end
 // of a longer name.
 var defaultFolded = func() map[string]struct{} {

@@ -44,7 +44,7 @@ Sin `Content-Type` propio se usa `application/json`. Con un cuerpo JSON o XML, `
 
 El texto de un error nunca incluye el cuerpo de la respuesta ni la URL, que puede llevar un token.
 
-`ToErrorResponse(err)` lo convierte en la respuesta para tu propio cliente. Deja pasar 400, 404, 409 y 422 con su `code` y `messages`; lo demás es 502. Un 401 del otro servicio habla de **tus** credenciales, no de las del usuario. Para elegir otros estados: `ToErrorResponse(err, 404, 403)`.
+`ToErrorResponse(err)` lo convierte en la respuesta para tu propio cliente. Deja pasar 400, 404, 409 y 422 con su `code` y `messages`; lo demás es 502, o 504 si el otro servicio no respondió a tiempo. Un 401 del otro servicio habla de **tus** credenciales, no de las del usuario. Para elegir otros estados: `ToErrorResponse(err, 404, 403)`.
 
 ## Reintentos
 

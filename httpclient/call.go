@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 
@@ -45,7 +46,8 @@ func Call[T any](ctx context.Context, c Client, method, url string, body any, op
 // A response with one of the given statuses, by default 400, 404, 409 and 422, keeps
 // its status, and also its code and messages if the body has the shape of
 // errors.ErrorResponse. Anything else is a 502, even a 401 or a 403: they are about
-// the credentials of this service, not those of the user.
+// the credentials of this service, not those of the user. If the other service did not
+// answer in time, it is a 504.
 //
 // A cancellation and an *errors.ErrorResponse stay the same.
 func ToErrorResponse(err error, statuses ...int) error {
@@ -58,6 +60,9 @@ func ToErrorResponse(err error, statuses ...int) error {
 	}
 	var status *StatusError
 	if !stderrors.As(err, &status) || !slices.Contains(statuses, status.StatusCode) {
+		if late, ok := stderrors.AsType[net.Error](err); ok && late.Timeout() {
+			return errors.ErrGatewayTimeout().WithCause(err)
+		}
 		return errors.ErrBadGateway().WithCause(err)
 	}
 	var theirs errors.ErrorResponse

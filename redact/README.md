@@ -24,6 +24,7 @@ Un `Redactor` no cambia después de creado: crea uno y compártelo entre gorouti
 
 - El valor de un campo **por su nombre**. No distingue mayúsculas, `_` ni `-`: `access_token`, `accessToken` y `Access-Token` son el mismo. También reconoce `db.password` y `user[password]`, y los nombres por defecto al final de uno más largo: `DB_PASSWORD`, `stripeApiKey`, `X-Auth-Token`.
 - Por defecto: contraseñas, tokens, secretos, llaves de API y privadas, cookies, `Authorization`, ids de sesión y firmas de AWS. La lista completa está en `redact.DefaultKeys()`.
+- En `URL` y `Query`, también `code`, `key`, `sig` y `signature`: el código de un inicio de sesión o la firma de un enlace. Solo con ese nombre exacto (`country_code` se ve) y solo ahí, porque en un cuerpo `code` suele ser el código de un error.
 - Los pares sin comillas `llave=valor` y `llave: valor`: cabeceras HTTP, YAML y la salida de `%+v`.
 - La contraseña de `esquema://usuario:clave@host`.
 

@@ -45,6 +45,7 @@ No pongas `err.Error()` como mensaje: los mensajes sí llegan al cliente.
 | `ErrInternalServer` | 500 | `INTERNAL_ERROR` |
 | `ErrBadGateway` | 502 | `BAD_GATEWAY` |
 | `ErrServiceUnavailable` | 503 | `SERVICE_UNAVAILABLE` |
+| `ErrGatewayTimeout` | 504 | `GATEWAY_TIMEOUT` |
 
 Cada llamada devuelve un error nuevo. `WithMessage`, `WithMessages` y `WithCause` devuelven una copia y no cambian el original.
 

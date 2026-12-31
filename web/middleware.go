@@ -79,8 +79,9 @@ func validRequestID(id string) bool {
 }
 
 type accessLog struct {
-	skip     []string
-	redactor *redact.Redactor
+	skip      []string
+	sensitive []string
+	redactor  *redact.Redactor
 }
 
 // AccessLogOption configures AccessLog.
@@ -94,16 +95,17 @@ func SkipPaths(paths ...string) AccessLogOption {
 
 // WithSensitiveKeys hides more query parameters, besides redact.DefaultKeys.
 func WithSensitiveKeys(keys ...string) AccessLogOption {
-	return func(a *accessLog) { a.redactor = redact.New(keys...) }
+	return func(a *accessLog) { a.sensitive = append(a.sensitive, keys...) }
 }
 
 // AccessLog writes one line per request. It is always Info: WriteError and Recover
 // already log the cause of a 5xx. Put it before Recover.
 func AccessLog(log logger.Logger, opts ...AccessLogOption) Middleware {
-	a := &accessLog{redactor: redactor}
+	a := &accessLog{}
 	for _, opt := range opts {
 		opt(a)
 	}
+	a.redactor = redact.New(a.sensitive...)
 	return func(next http.Handler) http.Handler {
 		if log == nil {
 			return next

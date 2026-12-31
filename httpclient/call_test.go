@@ -5,10 +5,14 @@ import (
 	stderrors "errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/juanMaAV92/go-utils/errors"
 )
@@ -78,6 +82,8 @@ func TestToErrorResponse(t *testing.T) {
 		"403":                 {status(403, ""), nil, errors.ErrBadGateway()},
 		"500":                 {status(500, `{"code":"X"}`), nil, errors.ErrBadGateway()},
 		"network":             {network, nil, errors.ErrBadGateway()},
+		"timeout":             {&requestError{text: "x", err: context.DeadlineExceeded}, nil, errors.ErrGatewayTimeout()},
+		"slow connection":     {&requestError{text: "x", err: &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}}, nil, errors.ErrGatewayTimeout()},
 		"403 on request":      {status(403, ""), []int{403}, errors.ErrForbidden()},
 		"404 not on the list": {status(404, ""), []int{403}, errors.ErrBadGateway()},
 		"unknown on request":  {status(418, ""), []int{418}, errors.New(418, "418", []string{"I'm a teapot"})},
@@ -115,5 +121,16 @@ func (silent) Do(context.Context, string, string, any, ...RequestOption) (*Respo
 func TestCall_NilResponse(t *testing.T) {
 	if _, err := Call[string](t.Context(), silent{}, "GET", "/", nil); err == nil {
 		t.Error("want an error")
+	}
+}
+
+func TestToErrorResponse_RealTimeout(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	_, err := New(nil, WithTimeout(20*time.Millisecond)).Get(t.Context(), srv.URL)
+	if resp, ok := ToErrorResponse(err).(*errors.ErrorResponse); !ok || resp.HttpCode != http.StatusGatewayTimeout {
+		t.Errorf("got %v", err)
 	}
 }

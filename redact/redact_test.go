@@ -154,6 +154,12 @@ func TestURL(t *testing.T) {
 		{"fragment", `https://h/cb#access_token=abc&state=1`, `https://h/cb#access_token=[FILTERED]&state=1`},
 		{"nested url", `/login?next=https%3A%2F%2Fh%3Ftoken%3Dabc&q=1`, `/login?next=[FILTERED]&q=1`},
 		{"value with equals", `/p?token=abc==&q=1`, `/p?token=[FILTERED]&q=1`},
+		{"names of a url", `/cb?code=abc&Sig=x&key=k&signature=s&state=1`, `/cb?code=[FILTERED]&Sig=[FILTERED]&key=[FILTERED]&signature=[FILTERED]&state=1`},
+		{"part of another name", `/p?country_code=CO&sort_key=name&zipcode=1`, `/p?country_code=CO&sort_key=name&zipcode=1`},
+		{"nested url with a code", `/login?next=%2Fcb%3Fcode%3Dabc`, `/login?next=[FILTERED]`},
+		{"url in a url in a url", `/a?n=/b?n=/c?q=1`, `/a?n=[FILTERED]`},
+		{"clean nested url", `/a?n=/b?q=1&p=2`, `/a?n=/b?q=1&p=2`},
+		{"code in a fragment", `https://h/cb#code=abc`, `https://h/cb#code=[FILTERED]`},
 		{"clean", `https://h:8080/a@b?q=1&x#f`, `https://h:8080/a@b?q=1&x#f`},
 		{"not a url", `%zz password=abc x`, `%zz password=[FILTERED] x`},
 		{"empty", ``, ``},
@@ -315,12 +321,13 @@ func TestValue_HidesJSONDashFields(t *testing.T) {
 // It compares sizes instead of using a fixed limit, which would depend on the machine.
 func TestString_HostileInputIsLinear(t *testing.T) {
 	r := New()
+	clean := r.String
 	cost := func(build func(size int) string, size int) time.Duration {
 		in := build(size)
 		best := time.Duration(math.MaxInt64)
 		for range 3 {
 			start := time.Now()
-			r.String(in)
+			clean(in)
 			best = min(best, time.Since(start))
 		}
 		return best
@@ -328,11 +335,15 @@ func TestString_HostileInputIsLinear(t *testing.T) {
 	check := func(name string, build func(size int) string) {
 		t.Helper()
 		const size = 8 << 10
-		small, large := cost(build, size), cost(build, 8*size)
-		// Linear is 8 times more and quadratic 64.
-		if large > 24*small+5*time.Millisecond {
-			t.Errorf("%q: 8 KB took %s and 64 KB took %s", name, small, large)
+		var small, large time.Duration
+		for range 3 { // a busy machine can spoil a measure, but not all of them
+			small, large = cost(build, size), cost(build, 8*size)
+			// Linear is 8 times more and quadratic 64.
+			if large <= 24*small+5*time.Millisecond {
+				return
+			}
 		}
+		t.Errorf("%q: 8 KB took %s and 64 KB took %s", name, small, large)
 	}
 	for _, unit := range []string{"token=", "://a:b", `"token":`, `"token":{`, `token="`, `\`, `"`, "=", `token=\"`, "token=a,",
 		"token:", "token: ", "token: a ", "password= ", "authorization=a ", "cookie=a=", "Authorization: Bearer ", "Authorization: Digest a=", "x token: a b ",
@@ -343,4 +354,21 @@ func TestString_HostileInputIsLinear(t *testing.T) {
 	check("nested brackets", func(size int) string {
 		return strings.Repeat("token: {", size/11) + strings.Repeat("} y", size/11)
 	})
+	clean = r.URL
+	for _, unit := range []string{"?a=", "?a=b#", "#a=", "?a=1&", "%3Fa%3D", "://a?b="} {
+		check("url "+unit, func(size int) string { return "/?" + strings.Repeat(unit, size/len(unit)) })
+	}
+}
+
+func TestURLNames_OnlyInURLs(t *testing.T) {
+	r := New()
+	if got := r.Query(url.Values{"code": {"abc"}}); got.Get("code") != Placeholder {
+		t.Errorf("got %v", got)
+	}
+	// Outside a URL, code is how errors are told apart.
+	for _, s := range []string{`{"code":"NOT_FOUND"}`, "code=NOT_FOUND&key=x"} {
+		if got := r.Body([]byte(s)); got != s {
+			t.Errorf("got %s", got)
+		}
+	}
 }

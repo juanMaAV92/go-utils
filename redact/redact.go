@@ -53,7 +53,7 @@ func (r *Redactor) Body(b []byte) string {
 		return r.scanJSON(s)
 	}
 	if isForm(s) {
-		return r.pairs(s)
+		return r.pairs(s, 0)
 	}
 	// Truncated JSON could spell a name with \u escapes.
 	start := skipSpace(s, 0)
@@ -82,8 +82,11 @@ func isForm(s string) bool {
 	return true
 }
 
-// URL hides the sensitive parameters of a URL or path, and its password.
-func (r *Redactor) URL(raw string) string {
+// URL hides the sensitive parameters of a URL or path, and its password. In a URL code,
+// key, sig and signature are sensitive too.
+func (r *Redactor) URL(raw string) string { return r.url(raw, 0) }
+
+func (r *Redactor) url(raw string, depth int) string {
 	var prefix string
 	if i := strings.Index(raw, "://"); i >= 0 {
 		if from, to, ok := userPassword(raw, i+3); ok {
@@ -96,16 +99,18 @@ func (r *Redactor) URL(raw string) string {
 	path, query, hasQuery := strings.Cut(rest, "?")
 	out := prefix + r.String(path)
 	if hasQuery {
-		out += "?" + r.pairs(query)
+		out += "?" + r.pairs(query, depth+1)
 	}
 	if hasFragment { // OAuth can return tokens in the fragment
-		out += "#" + r.pairs(fragment)
+		out += "#" + r.pairs(fragment, depth+1)
 	}
 	return out
 }
 
-// pairs hides values in key=value&key=value text with percent encoding.
-func (r *Redactor) pairs(s string) string {
+// pairs hides values in key=value&key=value text with percent encoding, taken from a
+// URL or, with depth 0, from a form. depth counts the URLs inside URLs: the third one
+// hides its value whole, because following all of them would take quadratic time.
+func (r *Redactor) pairs(s string, depth int) string {
 	if !strings.Contains(s, "=") {
 		return s
 	}
@@ -116,7 +121,12 @@ func (r *Redactor) pairs(s string) string {
 			continue
 		}
 		decoded := unescape(value)
-		if r.keys.match(unescape(key)) || r.String(decoded) != decoded {
+		name := unescape(key)
+		hide := r.keys.match(name) || r.String(decoded) != decoded
+		if depth > 0 && !hide {
+			hide = inURL(name) || strings.ContainsAny(decoded, "?#") && (depth == 2 || r.url(decoded, depth) != decoded)
+		}
+		if hide {
 			parts[i] = key + "=" + Placeholder
 		}
 	}
@@ -130,8 +140,18 @@ func unescape(s string) string {
 	return s
 }
 
-// Query returns a copy of v with the sensitive values hidden.
-func (r *Redactor) Query(v url.Values) url.Values { return r.values(v) }
+// Query returns a copy of v with the sensitive values hidden, by the names of URL.
+func (r *Redactor) Query(v url.Values) url.Values {
+	out := r.values(v)
+	for name, list := range out {
+		if inURL(name) {
+			for i := range list {
+				list[i] = Placeholder
+			}
+		}
+	}
+	return out
+}
 
 // Header returns a copy of h with the sensitive values hidden.
 func (r *Redactor) Header(h http.Header) http.Header { return r.values(h) }

@@ -327,3 +327,15 @@ func TestCall_NilResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestCall_CancelledIsAWarning(t *testing.T) {
+	c, log := serve(t, 200, "text/xml", envelope(userXML))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.Call(ctx, "a", getUser{}, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if len(log.Entries(logger.WarningLevel)) != 1 || len(log.Entries()) != 1 {
+		t.Errorf("got %s", log.Text())
+	}
+}
