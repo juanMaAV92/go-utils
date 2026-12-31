@@ -172,7 +172,8 @@ func TestConsumer_HandlerFails(t *testing.T) {
 		f, log := newFake("bad"), &logtest.Recorder{}
 		var times []time.Duration
 		begin := time.Now()
-		stop := start(t, f, "q", ConsumerConfig{WorkerPoolSize: 1, VisibilityTimeout: 30 * time.Second}, log, func(_ context.Context, body []byte) error {
+		// With 30 s it would come back at the very moment of a renewal, which would be right.
+		stop := start(t, f, "q", ConsumerConfig{WorkerPoolSize: 1, VisibilityTimeout: 31 * time.Second}, log, func(_ context.Context, body []byte) error {
 			if string(body) == "good" {
 				return nil
 			}
@@ -185,9 +186,9 @@ func TestConsumer_HandlerFails(t *testing.T) {
 		if left := f.left(); !slices.Equal(left, []string{"bad"}) {
 			t.Errorf("left %v", left)
 		}
-		pause(time.Minute)
+		pause(70 * time.Second)
 		mustStop(t, stop)
-		if len(times) != 3 || times[1] < 30*time.Second || times[1] > 31*time.Second {
+		if len(times) != 3 || times[1] < 31*time.Second || times[1] > 32*time.Second {
 			t.Errorf("tried at %v", times)
 		}
 		if f.renewals != 0 || len(f.returned) != 0 || len(f.left()) != 1 || len(log.Entries(logger.ErrorLevel)) != 3 {
