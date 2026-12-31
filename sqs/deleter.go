@@ -14,33 +14,33 @@ import (
 )
 
 // remove deletes a message at once if nothing is being deleted. If not it goes in the
-// next request, with whatever else is done by then. It holds its slot until then.
+// next request, with whatever else is done by then.
 func (c *Consumer) remove(ctx context.Context, l *lease) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if l.over {
-		return
-	}
-	c.done = append(c.done, l)
-	if !c.deleting {
-		c.deleting = true
-		c.wg.Go(func() {
-			for batch := c.nextDone(); len(batch) > 0; batch = c.nextDone() {
-				c.delete(ctx, batch)
-			}
-		})
+	if !l.over {
+		c.done = append(c.done, l)
+		c.flush(ctx)
 	}
 }
 
-func (c *Consumer) nextDone() []*lease {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// flush makes the requests that do not have to wait: those that are full, and one that is
+// not if there is no other. The caller has the lock.
+func (c *Consumer) flush(ctx context.Context) {
 	c.done = slices.DeleteFunc(c.done, func(l *lease) bool { return l.over })
-	n := min(len(c.done), maxBatch)
-	batch := slices.Clone(c.done[:n])
-	c.done = slices.Delete(c.done, 0, n)
-	c.deleting = n > 0
-	return batch
+	for len(c.done) >= maxBatch || len(c.done) > 0 && c.deletions == 0 {
+		n := min(len(c.done), maxBatch)
+		batch := slices.Clone(c.done[:n])
+		c.done = slices.Delete(c.done, 0, n)
+		c.deletions++
+		c.wg.Go(func() {
+			c.delete(ctx, batch)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.deletions--
+			c.flush(ctx)
+		})
+	}
 }
 
 func (c *Consumer) delete(ctx context.Context, batch []*lease) {
@@ -63,7 +63,7 @@ func (c *Consumer) delete(ctx context.Context, batch []*lease) {
 	for _, done := range out.Successful {
 		if i, err := strconv.Atoi(aws.ToString(done.Id)); err == nil && i >= 0 && i < len(batch) && !batch[i].over {
 			c.forget(batch[i])
-			<-c.slots
+			<-c.hand
 		}
 	}
 	c.mu.Unlock()

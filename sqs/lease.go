@@ -28,8 +28,8 @@ var (
 // margin for the clocks.
 const maxReserved = maxVisibility - time.Minute
 
-// lease is a message in hand. It takes one slot until it is deleted, fails or is lost;
-// in this last case, until its handler returns. Consumer.mu guards what changes.
+// lease is a message in hand, until it is deleted, fails or is lost; in this last case,
+// until its handler returns. Consumer.mu guards what changes.
 type lease struct {
 	msg      types.Message
 	received time.Time
@@ -75,7 +75,7 @@ func (c *Consumer) forget(l *lease) {
 	delete(c.held, l)
 }
 
-// lose gives up on a message. If its handler is still running, its slot stays taken.
+// lose gives up on a message. If its handler is still running, it takes its slot until it returns.
 func (c *Consumer) lose(ctx context.Context, l *lease, cause error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,7 +90,7 @@ func (c *Consumer) lose(ctx context.Context, l *lease, cause error) {
 		}
 		return
 	}
-	<-c.slots
+	<-c.hand
 	c.warn(ctx, "sqs.delete", "the message was processed but not deleted, so it will arrive again", cause, "message_id", aws.ToString(l.msg.MessageId))
 }
 

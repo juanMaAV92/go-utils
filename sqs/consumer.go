@@ -34,6 +34,11 @@ const (
 	answerTimeout = 30 * time.Second
 	// lastTimeout is what a handler has to return after it is cancelled in a shutdown.
 	lastTimeout = 5 * time.Second
+	// maxReceivers is how many requests for messages there are at once, at most.
+	maxReceivers = 10
+	// minDeleting is how many processed messages can wait to be deleted, or as many as
+	// WorkerPoolSize if it is greater.
+	minDeleting = 50
 )
 
 // ConsumerConfig says what to receive and how. The zero value of a field is its default.
@@ -126,14 +131,16 @@ type Consumer struct {
 	calls     awsclient.Client
 	started   atomic.Bool
 
-	slots chan struct{}  // one for each message in hand
+	slots chan struct{}  // one for each handler that runs
+	hand  chan struct{}  // one for each message in hand, also those being deleted
 	wg    sync.WaitGroup // what runs besides the handlers
 
-	mu       sync.Mutex
-	held     map[*lease]struct{} // what is renewed
-	done     []*lease            // processed, waiting to be deleted
-	deleting bool
-	stopping bool // ShutdownTimeout passed
+	mu        sync.Mutex
+	held      map[*lease]struct{} // what is renewed
+	done      []*lease            // processed, waiting to be deleted
+	deletions int                 // requests in progress
+	receivers int                 // those that help the first one
+	stopping  bool                // ShutdownTimeout passed
 }
 
 // NewConsumer creates a Consumer. name identifies it in logs and traces. log is optional,
@@ -159,7 +166,9 @@ func newConsumer(client api, p MessageProcessor, log logger.Logger, cfg Consumer
 		client: client, processor: p, log: log, cfg: cfg, name: name,
 		calls: awsclient.Client{Log: log, Tracer: otel.Tracer("github.com/juanMaAV92/go-utils/sqs")},
 		slots: make(chan struct{}, cfg.WorkerPoolSize),
-		held:  map[*lease]struct{}{},
+		// If the deletions fail it stops, instead of processing the whole queue in vain.
+		hand: make(chan struct{}, cfg.WorkerPoolSize+max(cfg.WorkerPoolSize, minDeleting)),
+		held: map[*lease]struct{}{},
 	}, nil
 }
 
@@ -175,7 +184,8 @@ func (c *Consumer) warn(ctx context.Context, step, message string, err error, fi
 // only once.
 //
 // It asks only for the messages it can process right away, and keeps each one reserved
-// until it is deleted.
+// until it is deleted. While there are more waiting it makes several requests at once, up
+// to 10, and one when there are none.
 func (c *Consumer) Start(ctx context.Context) error {
 	if c.started.Swap(true) {
 		return errors.New("sqs: the consumer was already started")
@@ -187,27 +197,28 @@ func (c *Consumer) Start(ctx context.Context) error {
 	defer stop()
 	c.wg.Go(func() { c.keep(work) })
 
-	for c.receive(ctx, work) {
+	for ctx.Err() == nil {
+		c.receive(ctx, work)
 	}
 	free := c.drain(0, c.cfg.ShutdownTimeout)
-	if free == cap(c.slots) {
+	if free == cap(c.hand) {
 		return nil
 	}
 	c.cancelAll()
-	if left := cap(c.slots) - c.drain(free, lastTimeout); left > 0 {
+	if left := cap(c.hand) - c.drain(free, lastTimeout); left > 0 {
 		return fmt.Errorf("%w: %d messages were still in hand", ErrShutdown, left)
 	}
 	return ErrShutdown
 }
 
-// drain takes the slots as they are freed, until it has all of them or the time passes.
-// It returns how many it has.
+// drain waits until nothing is in hand or the time passes. It returns how many places of
+// hand it has, and free is how many it had.
 func (c *Consumer) drain(free int, limit time.Duration) int {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
-	for ; free < cap(c.slots); free++ {
+	for ; free < cap(c.hand); free++ {
 		select {
-		case c.slots <- struct{}{}:
+		case c.hand <- struct{}{}:
 		case <-timer.C:
 			return free
 		}
@@ -215,26 +226,67 @@ func (c *Consumer) drain(free int, limit time.Duration) int {
 	return free
 }
 
-// receive makes one request, for as many messages as free slots, and starts to process
-// what arrives. It returns false when ctx ends.
-func (c *Consumer) receive(ctx, work context.Context) bool {
+// reserve waits for a free slot and takes up to MaxMessages of them, each with its place
+// in hand. It returns 0 if ctx ends.
+func (c *Consumer) reserve(ctx context.Context) int {
 	select {
 	case <-ctx.Done():
-		return false
+		return 0
+	case c.hand <- struct{}{}:
+	}
+	select {
+	case <-ctx.Done():
+		<-c.hand
+		return 0
 	case c.slots <- struct{}{}:
 	}
-	free := 1
-	for more := true; more && free < c.cfg.MaxMessages; {
+	for n := 1; n < c.cfg.MaxMessages; n++ {
+		select {
+		case c.hand <- struct{}{}:
+		default:
+			return n
+		}
 		select {
 		case c.slots <- struct{}{}:
-			free++
 		default:
-			more = false
+			<-c.hand
+			return n
 		}
+	}
+	return c.cfg.MaxMessages
+}
+
+// help makes requests besides the first one while there are messages.
+func (c *Consumer) help(ctx, work context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// As many as it takes to fill the slots, and another one for those that are freed
+	// meanwhile. With more, each would ask for one message.
+	enough := (c.cfg.WorkerPoolSize+c.cfg.MaxMessages-1)/c.cfg.MaxMessages + 1
+	if c.receivers == min(enough, maxReceivers)-1 {
+		return
+	}
+	c.receivers++
+	c.wg.Go(func() {
+		for c.receive(ctx, work) > 0 {
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.receivers--
+	})
+}
+
+// receive makes one request, for as many messages as free slots, and starts to process
+// what arrives. It returns how many did.
+func (c *Consumer) receive(ctx, work context.Context) int {
+	free := c.reserve(ctx)
+	if free == 0 {
+		return 0
 	}
 	msgs, err := c.poll(ctx, free)
 	for range free - len(msgs) {
 		<-c.slots
+		<-c.hand
 	}
 	if ctx.Err() != nil {
 		if len(msgs) > 0 {
@@ -242,10 +294,14 @@ func (c *Consumer) receive(ctx, work context.Context) bool {
 				c.giveBack(work, msgs)
 				for range msgs {
 					<-c.slots
+					<-c.hand
 				}
 			})
 		}
-		return false
+		return 0
+	}
+	if len(msgs) == free { // there may be more
+		c.help(ctx, work)
 	}
 	for _, msg := range msgs {
 		l := c.hold(work, msg)
@@ -260,7 +316,7 @@ func (c *Consumer) receive(ctx, work context.Context) bool {
 		case <-time.After(c.cfg.PollErrorBackoff):
 		}
 	}
-	return ctx.Err() == nil
+	return len(msgs)
 }
 
 func (c *Consumer) poll(ctx context.Context, n int) ([]types.Message, error) {
@@ -339,11 +395,12 @@ func (c *Consumer) finish(ctx context.Context, l *lease, err error) {
 	}
 	over := l.over
 	c.mu.Unlock()
+	<-c.slots
 	if back { // it was cancelled, so it did not fail by itself
 		c.giveBack(ctx, []types.Message{l.msg})
 	}
 	if over {
-		<-c.slots
+		<-c.hand
 		return
 	}
 	c.remove(ctx, l)
