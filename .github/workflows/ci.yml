@@ -38,7 +38,16 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli -e ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
+      TEST_REDIS_ADDR: localhost:6379
       TEST_POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
