@@ -296,7 +296,9 @@ func TestTx_RetryConflicts(t *testing.T) {
 		t.Errorf("without the option: %d failed, %d calls", failed, calls)
 	}
 	db, _ = open(t, items)
-	if failed, calls := run(db, RetryConflicts(5)); failed != 0 || calls != 3 {
+	// While the COMMIT of the winner is being written to disk the other one still
+	// conflicts with it, so how many attempts it takes depends on the disk.
+	if failed, calls := run(db, RetryConflicts(20)); failed != 0 || calls < 3 {
 		t.Errorf("with the option: %d failed, %d calls", failed, calls)
 	}
 	if n, err := Count(t.Context(), db, "SELECT count(*) FROM items"); err != nil || n != 2 {

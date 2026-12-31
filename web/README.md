@@ -66,7 +66,7 @@ Orden recomendado, del más externo al más interno:
 Por ruta: `CacheControl`, `BodyLimit`, `RateLimit` e `InternalKey`.
 
 - **`RealIP`:** `X-Forwarded-For` lo puede escribir cualquiera. Declara solo las redes de tus proxies; sin ellas se usa la IP de la conexión.
-- **`RateLimit`:** `NewMemoryLimiter` cuenta por proceso. Con varias instancias, el límite real se multiplica. Si el limitador falla, la petición pasa.
+- **`RateLimit`:** `NewMemoryLimiter` cuenta por proceso. Con varias instancias, el límite real se multiplica. Para compartirlo entre todas está `ratelimit.New`, en `redis/ratelimit`. Si el limitador falla, la petición pasa.
 - **`InternalKey`:** acepta varias llaves a la vez, para cambiarlas sin cortes.
 
 ## Servidor
