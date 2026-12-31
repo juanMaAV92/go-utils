@@ -100,8 +100,8 @@ func WithSensitiveKeys(keys ...string) AccessLogOption {
 	return func(a *accessLog) { a.sensitive = append(a.sensitive, keys...) }
 }
 
-// AccessLog writes one line per request. It is always Info: WriteError and Recover
-// already log the cause of a 5xx. Put it before Recover.
+// AccessLog writes one line per request: Error for a 5xx, Warning for a 503 or a 504,
+// as WriteError does, and Info for the rest. Put it before Recover.
 func AccessLog(log logger.Logger, opts ...AccessLogOption) Middleware {
 	a := &accessLog{}
 	for _, opt := range opts {
@@ -143,7 +143,14 @@ func (a *accessLog) write(log logger.Logger, r *http.Request, took time.Duration
 	if ua := r.UserAgent(); ua != "" {
 		args = append(args, "user_agent", ua)
 	}
-	log.Info(r.Context(), "http.server", fmt.Sprintf("%s %s %d", r.Method, route, status), args...)
+	write := log.Info
+	switch {
+	case overloaded(status):
+		write = log.Warning
+	case status >= 500:
+		write = log.Error
+	}
+	write(r.Context(), "http.server", fmt.Sprintf("%s %s %d", r.Method, route, status), args...)
 }
 
 // path returns the route without its method, such as "/users/{id}", or "".

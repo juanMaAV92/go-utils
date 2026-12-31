@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,13 +131,36 @@ func TestAccessLog_Fields(t *testing.T) {
 	for path, status := range map[string]int{"/nothing": 404, "/panic": 500} {
 		log := &logtest.Recorder{}
 		serve(accessMux(log), "GET", path, "")
-		lines := log.Entries(logger.InfoLevel)
+		lines := accessLines(log)
 		if len(lines) != 1 || lines[0].Fields["status"] != status {
-			t.Errorf("%s: got %s", path, log.Text())
+			t.Fatalf("%s: got %s", path, log.Text())
 		}
 		route := map[int]string{404: "unmatched", 500: "/panic"}[status]
 		if want := fmt.Sprintf("GET %s %d", route, status); lines[0].Step != "http.server" || lines[0].Message != want || lines[0].Fields["route"] != route {
 			t.Errorf("got %+v, want %q", lines[0], want)
+		}
+	}
+}
+
+func accessLines(log *logtest.Recorder) []logtest.Entry {
+	return slices.DeleteFunc(log.Entries(), func(e logtest.Entry) bool { return e.Step != "http.server" })
+}
+
+func TestAccessLog_Level(t *testing.T) {
+	for status, want := range map[int]logger.Level{
+		200: logger.InfoLevel, 404: logger.InfoLevel, 500: logger.ErrorLevel, 502: logger.ErrorLevel,
+		503: logger.WarningLevel, 504: logger.WarningLevel,
+	} {
+		log := &logtest.Recorder{}
+		m := NewMux(log)
+		m.Use(AccessLog(log))
+		m.Handle("GET /", func(w http.ResponseWriter, _ *http.Request) error {
+			w.WriteHeader(status)
+			return nil
+		})
+		serve(m, "GET", "/", "")
+		if lines := accessLines(log); len(lines) != 1 || lines[0].Level != want {
+			t.Errorf("%d: got %s, want level %v", status, log.Text(), want)
 		}
 	}
 }
@@ -182,7 +206,7 @@ func TestAccessLog_SkipPaths(t *testing.T) {
 		t.Errorf("got %s", log.Text())
 	}
 	serve(m, "GET", "/health/ready", "")
-	if len(log.Entries(logger.InfoLevel)) != 1 {
+	if len(accessLines(log)) != 1 {
 		t.Errorf("a failure is always logged, got %s", log.Text())
 	}
 }

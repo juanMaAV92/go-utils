@@ -78,6 +78,12 @@ func writeError(w http.ResponseWriter, r *http.Request, log logger.Logger, err e
 	_, _ = w.Write(body)
 }
 
+// overloaded says if status means too much load, or a failure of another service: this
+// one works as it should.
+func overloaded(status int) bool {
+	return status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
 func logFailure(r *http.Request, s *state, log logger.Logger, status int, err error, gone bool, extra []any) {
 	text := redactor.Error(err)
 	if text == "" {
@@ -98,8 +104,7 @@ func logFailure(r *http.Request, s *state, log logger.Logger, status int, err er
 		slog.Default().ErrorContext(r.Context(), "request failed", args...)
 	case gone:
 		log.Warning(r.Context(), step, "the client left before the answer", args...)
-	case status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
-		// Too much load, or another service: this one works as it should.
+	case overloaded(status):
 		log.Warning(r.Context(), step, "request failed", args...)
 	default:
 		log.Error(r.Context(), step, "request failed", args...)

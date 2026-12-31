@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,8 @@ func TestService_NoSecretsAnywhere(t *testing.T) {
 	if strings.Count(arrived, secret) != 3 {
 		t.Fatalf("the credential must reach the other service: %q", arrived)
 	}
-	if causes := log.Entries(logger.ErrorLevel); len(causes) != 1 || causes[0].Fields["error"] != "charge: httpclient: POST payments returned 500" {
+	causes := slices.DeleteFunc(log.Entries(), func(e logtest.Entry) bool { return e.Step != "web.error" })
+	if len(causes) != 1 || causes[0].Level != logger.ErrorLevel || causes[0].Fields["error"] != "charge: httpclient: POST payments returned 500" {
 		t.Errorf("the 500 must leave its cause: %s", log.Text())
 	}
 	if len(log.Entries()) != 3 || len(spans.Ended()) != 2 {
