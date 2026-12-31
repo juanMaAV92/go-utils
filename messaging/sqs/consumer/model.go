@@ -29,12 +29,12 @@ func ConfigFromEnv(prefix string) (ConsumerConfig, error) {
 	p := prefix + "_"
 	cfg := ConsumerConfig{
 		QueueURL:          env.GetEnv(p + "QUEUE_URL"),
-		MaxMessages:       int32(env.GetEnvAsIntWithDefault(p+"MAX_MESSAGES", 10)),
-		WaitTimeSeconds:   int32(env.GetEnvAsIntWithDefault(p+"WAIT_TIME_SECONDS", 20)),
-		VisibilityTimeout: int32(env.GetEnvAsIntWithDefault(p+"VISIBILITY_TIMEOUT", 30)),
-		WorkerPoolSize:    env.GetEnvAsIntWithDefault(p+"WORKER_POOL_SIZE", 10),
-		PollErrorBackoff:  env.GetEnvAsDurationWithDefault(p+"POLL_ERROR_BACKOFF", time.Second),
-		ShutdownTimeout:   env.GetEnvAsDurationWithDefault(p+"SHUTDOWN_TIMEOUT", 30*time.Second),
+		MaxMessages:       int32(env.MustGetEnvAsIntWithDefault(p+"MAX_MESSAGES", 10)),
+		WaitTimeSeconds:   int32(env.MustGetEnvAsIntWithDefault(p+"WAIT_TIME_SECONDS", 20)),
+		VisibilityTimeout: int32(env.MustGetEnvAsIntWithDefault(p+"VISIBILITY_TIMEOUT", 30)),
+		WorkerPoolSize:    env.MustGetEnvAsIntWithDefault(p+"WORKER_POOL_SIZE", 10),
+		PollErrorBackoff:  env.MustGetEnvAsDurationWithDefault(p+"POLL_ERROR_BACKOFF", time.Second),
+		ShutdownTimeout:   env.MustGetEnvAsDurationWithDefault(p+"SHUTDOWN_TIMEOUT", 30*time.Second),
 	}
 	if cfg.QueueURL == "" {
 		return ConsumerConfig{}, fmt.Errorf("sqs/consumer: missing required env var: %s", p+"QUEUE_URL")

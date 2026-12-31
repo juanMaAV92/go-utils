@@ -1,86 +1,49 @@
 # env
 
-Environment variable parsing with type conversion. Designed for fail-fast startup: required variables panic immediately if missing, not at request time.
+Lee la configuración desde variables de entorno.
 
-## Functions
-
-```go
-func MustHave(keys ...string)
-```
-Panics if any variable is unset or blank. Lists **all** missing variables in a single message.
+## Cargar un struct
 
 ```go
-func GetEnv(key string) string
-```
-Returns the value of `key`. Panics if unset or blank.
+type Config struct {
+	Port    int           `env:"PORT" default:"8080"`
+	Host    string        `env:"HOST,required"`
+	Timeout time.Duration `env:"TIMEOUT" default:"30s"`
+	Origins []string      `env:"ORIGINS"` // separado por comas
+	DB      DBConfig      `envPrefix:"DB"` // DB_HOST, DB_USER…
+}
 
-```go
-func GetEnvWithDefault(key, defaultValue string) string
-```
-Returns the value of `key`, or `defaultValue` if unset or blank.
-
-```go
-func GetEnvironment() string
-```
-Returns `ENVIRONMENT` env var, defaulting to `"local"`.
-
-```go
-func GetEnvAsIntWithDefault(key string, defaultValue int) int
-```
-Returns `key` parsed as `int`, or `defaultValue` if unset. Panics if set but not a valid integer.
-
-```go
-func GetEnvAsDurationWithDefault(key string, defaultValue time.Duration) time.Duration
-```
-Returns `key` parsed as `time.Duration`, or `defaultValue` if unset. Panics if set but not a valid duration string (`"30s"`, `"1m"`, etc.).
-
-```go
-func GetEnvAsBoolWithDefault(key string, defaultValue bool) bool
-```
-Returns `key` parsed as `bool`, or `defaultValue` if unset. Accepts `"1"`, `"t"`, `"true"`, `"0"`, `"f"`, `"false"`. Panics if set but not a valid bool string.
-
-```go
-func GetEnvAsSliceWithDefault(key, sep string, defaultValue []string) []string
-```
-Splits `key` by `sep` into a string slice. Trims whitespace and excludes empty elements. Returns `defaultValue` if unset or blank.
-
-## Constants
-
-```go
-env.EnvironmentKey    // "ENVIRONMENT"
-env.LocalEnvironment  // "local"
+cfg, err := env.Load[Config]()
 ```
 
-## Usage
+- Devuelve **todos** los errores juntos, no solo el primero.
+- El error nombra la variable, pero nunca muestra su valor: podría ser una contraseña.
+- Una variable en blanco cuenta como ausente.
+- Un valor por defecto mal escrito falla siempre, aunque la variable esté definida.
+- `env.WithPrefix("ORDERS")` antepone `ORDERS_` a todas, para tener varias bases, colas o cachés del mismo tipo.
 
-```go
-import "github.com/juanMaAV92/go-utils/env"
+Tipos: `string`, `bool`, enteros, flotantes, `time.Duration`, `[]string`, cualquier `encoding.TextUnmarshaler` y punteros a ellos. Un puntero queda en `nil` si la variable falta, lo que permite distinguir "ausente" de "cero".
 
-// Validate all required vars at once — fail with a clear message
-env.MustHave("PORT", "DATABASE_URL", "JWT_SECRET")
+## Leer una variable
 
-// Required
-port := env.GetEnv("PORT")
-
-// Optional with defaults
-host     := env.GetEnvWithDefault("HOST", "localhost")
-timeout  := env.GetEnvAsDurationWithDefault("TIMEOUT", 30*time.Second)
-maxConns := env.GetEnvAsIntWithDefault("MAX_CONNS", 10)
-debug    := env.GetEnvAsBoolWithDefault("DEBUG", false)
-origins  := env.GetEnvAsSliceWithDefault("ALLOWED_ORIGINS", ",", []string{"http://localhost:3000"})
-environ  := env.GetEnvironment() // "local", "production", etc.
-```
-
-## Behavior
-
-| Scenario | `GetEnv` | `GetEnvWithDefault` / typed variants |
+| Función | Si falta | Si el valor es inválido |
 |---|---|---|
-| Variable set, valid | returns value | returns value |
-| Variable unset or blank | **panics** | returns default |
-| Variable set, invalid type | — | **panics** |
+| `GetEnv` | `""` | — |
+| `GetEnvWithDefault`, `GetEnvAsSliceWithDefault` | valor por defecto | — |
+| `GetEnvironment` | `"local"` | — |
+| `MustGetEnv` | `panic` | — |
+| `MustGetEnvAsIntWithDefault`, `MustGetEnvAsDurationWithDefault`, `MustGetEnvAsBoolWithDefault` | valor por defecto | `panic` |
+| `MustHave(keys...)` | `panic` con todas las que faltan | — |
 
-## Notes
+Las `Must…` son para el arranque, no para usarlas dentro de una petición.
 
-- Call all `GetEnv` (required) functions at startup, not inside handlers. A missing required variable should crash the process at boot, not during a request.
-- `GetEnvAsDurationWithDefault` accepts a `time.Duration` default (not a string), so invalid defaults are caught at compile time.
-- No external dependencies.
+## Cambios desde la v2
+
+> **`GetEnv` ya no detiene el arranque.** Devuelve `""` si la variable falta. El código que dependía del `panic` compila igual, así que hay que cambiarlo a mano por `MustGetEnv` o `Load`.
+
+| v2 | 0.8 |
+|---|---|
+| `GetEnv` | `MustGetEnv` |
+| `GetEnvAsIntWithDefault` | `MustGetEnvAsIntWithDefault` |
+| `GetEnvAsDurationWithDefault` | `MustGetEnvAsDurationWithDefault` |
+| `GetEnvAsBoolWithDefault` | `MustGetEnvAsBoolWithDefault` |

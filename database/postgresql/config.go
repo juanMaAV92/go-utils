@@ -40,9 +40,9 @@ func ConfigFromEnv(prefix string) (Config, error) {
 		Password:     env.GetEnv(p + "PASSWORD"),
 		Name:         env.GetEnv(p + "NAME"),
 		SSLMode:      env.GetEnvWithDefault(p+"SSLMODE", "require"),
-		MaxPoolSize:  env.GetEnvAsIntWithDefault(p+"MAX_POOL_SIZE", 10),
-		MaxIdleConns: env.GetEnvAsIntWithDefault(p+"MAX_IDLE_CONNS", 5),
-		MaxLifeTime:  env.GetEnvAsDurationWithDefault(p+"MAX_LIFE_TIME", 5*time.Minute),
+		MaxPoolSize:  env.MustGetEnvAsIntWithDefault(p+"MAX_POOL_SIZE", 10),
+		MaxIdleConns: env.MustGetEnvAsIntWithDefault(p+"MAX_IDLE_CONNS", 5),
+		MaxLifeTime:  env.MustGetEnvAsDurationWithDefault(p+"MAX_LIFE_TIME", 5*time.Minute),
 	}
 
 	var missing []string

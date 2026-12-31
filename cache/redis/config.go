@@ -40,11 +40,11 @@ func ConfigFromEnv(prefix string) (Config, error) {
 		Host:          env.GetEnv(p + "HOST"),
 		Port:          env.GetEnvWithDefault(p+"PORT", "6379"),
 		Password:      env.GetEnv(p + "PASSWORD"),
-		DB:            env.GetEnvAsIntWithDefault(p+"DB", 0),
+		DB:            env.MustGetEnvAsIntWithDefault(p+"DB", 0),
 		TLS:           env.GetEnvWithDefault(p+"TLS", "false") == "true",
 		TLSServerName: env.GetEnv(p + "TLS_SERVER_NAME"),
-		ReadTimeout:   env.GetEnvAsDurationWithDefault(p+"READ_TIMEOUT", 3*time.Second),
-		WriteTimeout:  env.GetEnvAsDurationWithDefault(p+"WRITE_TIMEOUT", 3*time.Second),
+		ReadTimeout:   env.MustGetEnvAsDurationWithDefault(p+"READ_TIMEOUT", 3*time.Second),
+		WriteTimeout:  env.MustGetEnvAsDurationWithDefault(p+"WRITE_TIMEOUT", 3*time.Second),
 		KeyPrefix:     env.GetEnv(p + "KEY_PREFIX"),
 	}
 
