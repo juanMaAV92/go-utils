@@ -514,6 +514,9 @@ func balancedEnd(s string, i int) int {
 
 // userPassword finds the password in the "user:password@host" that starts at i.
 func userPassword(s string, i int) (from, to int, ok bool) {
+	if strings.IndexByte(s[i:min(len(s), i+maxAuthority)], '@') < 0 { // most URLs
+		return 0, 0, false
+	}
 	end := i
 	for end < len(s) && end-i < maxAuthority && s[end] > ' ' && strings.IndexByte("\"<>`", s[end]) < 0 {
 		end++

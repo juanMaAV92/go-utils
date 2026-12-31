@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -311,27 +312,35 @@ func TestValue_HidesJSONDashFields(t *testing.T) {
 }
 
 // Logs often carry text sent by a client, so no input may take quadratic time.
+// It compares sizes instead of using a fixed limit, which would depend on the machine.
 func TestString_HostileInputIsLinear(t *testing.T) {
 	r := New()
+	cost := func(build func(size int) string, size int) time.Duration {
+		in := build(size)
+		best := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			r.String(in)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	check := func(name string, build func(size int) string) {
+		t.Helper()
+		const size = 8 << 10
+		small, large := cost(build, size), cost(build, 8*size)
+		// Linear is 8 times more and quadratic 64.
+		if large > 24*small+5*time.Millisecond {
+			t.Errorf("%q: 8 KB took %s and 64 KB took %s", name, small, large)
+		}
+	}
 	for _, unit := range []string{"token=", "://a:b", `"token":`, `"token":{`, `token="`, `\`, `"`, "=", `token=\"`, "token=a,",
 		"token:", "token: ", "token: a ", "password= ", "authorization=a ", "cookie=a=", "Authorization: Bearer ", "Authorization: Digest a=", "x token: a b ",
 		"x token: {", "x cookie: a=b ", `x token: "`, "x token: a\"b", "x token: Bearer\t"} {
-		in := strings.Repeat(unit, 512<<10/len(unit))
-		start := time.Now()
-		r.String(in)
-		r.String(in + " x")
-		if d := time.Since(start); d > 3*time.Second {
-			t.Errorf("%q repeated to 512 KB took %s", unit, d)
-		}
+		check(unit, func(size int) string { return strings.Repeat(unit, size/len(unit)) })
+		check(unit+"… x", func(size int) string { return strings.Repeat(unit, size/len(unit)) + " x" })
 	}
-}
-
-func TestString_NestedBracketsAreLinear(t *testing.T) {
-	const n = 40_000
-	in := strings.Repeat("token: {", n) + strings.Repeat("} y", n)
-	start := time.Now()
-	New().String(in)
-	if d := time.Since(start); d > 3*time.Second {
-		t.Errorf("took %s", d)
-	}
+	check("nested brackets", func(size int) string {
+		return strings.Repeat("token: {", size/11) + strings.Repeat("} y", size/11)
+	})
 }
