@@ -1,22 +1,29 @@
+// Package httpclient makes requests to other services, with timeouts, safe retries,
+// traces and logs that never have credentials.
 package httpclient
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
+	"net/http"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/juanMaAV92/go-utils/logger"
+	"github.com/juanMaAV92/go-utils/redact"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.34.0"
 	"go.opentelemetry.io/otel/trace"
 )
 
 // Client is the interface for making outbound HTTP requests.
+//
+// The body can be nil, a string, []byte, an io.Reader, which is sent without
+// loading it in memory and never retried, or any other value, sent as JSON.
+//
+// A response that is not 2xx returns both the Response and a *StatusError. Any other
+// failure returns the cause without the URL; the Response is nil, or has only the
+// status and headers if the body could not be read.
 type Client interface {
+	Do(ctx context.Context, method, url string, body any, opts ...RequestOption) (*Response, error)
 	Get(ctx context.Context, url string, opts ...RequestOption) (*Response, error)
 	Post(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error)
 	Put(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error)
@@ -28,8 +35,8 @@ type Client interface {
 type Response struct {
 	StatusCode int
 	Body       []byte
-	Headers    map[string]string
-	Success    bool
+	Headers    http.Header
+	Success    bool // 2xx
 }
 
 // JSON decodes the response body into dest.
@@ -43,241 +50,64 @@ func (r *Response) String() string {
 }
 
 type client struct {
-	resty             *resty.Client
-	logger            logger.Logger
-	tracer            trace.Tracer
-	downstreamService string
-	config            *clientConfig
+	http     *http.Client
+	log      logger.Logger
+	tracer   trace.Tracer
+	redactor *redact.Redactor
+	config   clientConfig
 }
 
 // New creates a new Client. logger is optional — pass nil to disable request logging.
+// Create one per service and share it: each has its own connections.
 func New(log logger.Logger, opts ...ClientOption) Client {
-	cfg := &clientConfig{
-		Timeout:       60 * time.Second,
-		RetryCount:    0,
-		UserAgent:     "go-http-client/1.0",
-		Headers:       make(map[string]string),
-		ServiceName:   "upstream",
-		EnableLogging: false,
+	cfg := clientConfig{
+		timeout:          60 * time.Second,
+		userAgent:        "go-http-client/1.0",
+		serviceName:      "upstream",
+		maxResponseBytes: defaultMaxResponseBytes,
 	}
 	for _, o := range opts {
-		o(cfg)
+		o(&cfg)
 	}
-
-	rc := resty.New().
-		SetTimeout(cfg.Timeout).
-		SetRetryCount(cfg.RetryCount).
-		SetHeader("User-Agent", cfg.UserAgent).
-		SetHeaders(cfg.Headers)
-
-	if cfg.BaseURL != "" {
-		rc.SetBaseURL(cfg.BaseURL)
+	if cfg.transport == nil {
+		cfg.transport = newTransport()
 	}
-
-	return &client{
-		resty:             rc,
-		logger:            log,
-		tracer:            otel.Tracer("github.com/juanMaAV92/go-utils/httpclient"),
-		downstreamService: cfg.ServiceName,
-		config:            cfg,
+	c := &client{
+		log:      log,
+		tracer:   otel.Tracer("github.com/juanMaAV92/go-utils/httpclient"),
+		redactor: redact.New(cfg.sensitiveKeys...),
+		config:   cfg,
 	}
+	c.http = &http.Client{Transport: cfg.transport, Jar: cfg.jar, CheckRedirect: c.checkRedirect}
+	return c
+}
+
+func newTransport() http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport // the program replaced it
+	}
+	t := base.Clone()
+	t.MaxIdleConnsPerHost = 100 // the default, 2, reconnects all the time under load
+	return t
 }
 
 func (c *client) Get(ctx context.Context, url string, opts ...RequestOption) (*Response, error) {
-	return c.executeRequest(ctx, "GET", url, nil, opts...)
+	return c.Do(ctx, http.MethodGet, url, nil, opts...)
 }
 
 func (c *client) Post(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error) {
-	return c.executeRequest(ctx, "POST", url, body, opts...)
+	return c.Do(ctx, http.MethodPost, url, body, opts...)
 }
 
 func (c *client) Put(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error) {
-	return c.executeRequest(ctx, "PUT", url, body, opts...)
+	return c.Do(ctx, http.MethodPut, url, body, opts...)
 }
 
 func (c *client) Delete(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error) {
-	return c.executeRequest(ctx, "DELETE", url, body, opts...)
+	return c.Do(ctx, http.MethodDelete, url, body, opts...)
 }
 
 func (c *client) Patch(ctx context.Context, url string, body any, opts ...RequestOption) (*Response, error) {
-	return c.executeRequest(ctx, "PATCH", url, body, opts...)
-}
-
-func (c *client) executeRequest(ctx context.Context, method, url string, body any, opts ...RequestOption) (*Response, error) {
-	if ctx == nil {
-		return nil, errors.New("context cannot be nil")
-	}
-
-	ctx, span := c.tracer.Start(ctx, "HTTP "+method, trace.WithSpanKind(trace.SpanKindClient))
-	defer span.End()
-
-	span.SetAttributes(
-		semconv.HTTPRequestMethodKey.String(method),
-		attribute.String("url.full", url),
-	)
-
-	reqCfg := &requestConfig{
-		Headers:     make(map[string]string),
-		QueryParams: make(map[string]string),
-	}
-	for _, o := range opts {
-		o(reqCfg)
-	}
-
-	shouldLog := c.config.EnableLogging
-	if reqCfg.EnableLogging != nil {
-		shouldLog = *reqCfg.EnableLogging
-	}
-
-	req := c.resty.R().SetContext(ctx)
-	otel.GetTextMapPropagator().Inject(ctx, restyCarrier{r: req})
-	req.SetHeaders(reqCfg.Headers)
-	req.SetQueryParams(reqCfg.QueryParams)
-
-	if body != nil {
-		req.SetBody(body)
-		if _, exists := reqCfg.Headers["Content-Type"]; !exists {
-			req.SetHeader("Content-Type", "application/json")
-		}
-	}
-
-	if len(reqCfg.FormData) > 0 {
-		req.SetBody(reqCfg.FormData.Encode())
-		req.SetHeader("Content-Type", "application/x-www-form-urlencoded")
-	}
-
-	start := time.Now()
-	resp, err := dispatch(req, method, url)
-	duration := time.Since(start)
-
-	if err != nil {
-		c.logRequest(ctx, shouldLog, logParams{
-			method: method, url: url,
-			statusCode: statusCodeOf(resp), duration: duration,
-			queryParams: reqCfg.QueryParams,
-			success:     false, err: err,
-		})
-		span.RecordError(err)
-		if resp != nil {
-			span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode()))
-			return &Response{
-				StatusCode: resp.StatusCode(),
-				Body:       resp.Body(),
-				Headers:    parseHeaders(resp.Header()),
-				Success:    false,
-			}, fmt.Errorf("request failed: %w; response body: %s", err, resp.Body())
-		}
-		return nil, err
-	}
-
-	span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode()))
-
-	c.logRequest(ctx, shouldLog, logParams{
-		method: method, url: url,
-		statusCode: resp.StatusCode(), duration: duration,
-		queryParams: reqCfg.QueryParams,
-		success:     resp.IsSuccess(),
-	})
-
-	if !resp.IsSuccess() {
-		e := fmt.Errorf("HTTP %d: %s", resp.StatusCode(), resp.Body())
-		span.RecordError(e)
-		return &Response{
-			StatusCode: resp.StatusCode(),
-			Body:       resp.Body(),
-			Headers:    parseHeaders(resp.Header()),
-			Success:    false,
-		}, e
-	}
-
-	return &Response{
-		StatusCode: resp.StatusCode(),
-		Body:       resp.Body(),
-		Headers:    parseHeaders(resp.Header()),
-		Success:    true,
-	}, nil
-}
-
-// dispatch routes to the correct resty method.
-func dispatch(req *resty.Request, method, url string) (*resty.Response, error) {
-	switch method {
-	case "GET":
-		return req.Get(url)
-	case "POST":
-		return req.Post(url)
-	case "PUT":
-		return req.Put(url)
-	case "DELETE":
-		return req.Delete(url)
-	case "PATCH":
-		return req.Patch(url)
-	default:
-		return nil, errors.New("unsupported HTTP method: " + method)
-	}
-}
-
-// logParams groups fields for the log call to avoid a long argument list.
-type logParams struct {
-	method, url string
-	statusCode  int
-	duration    time.Duration
-	queryParams map[string]string
-	success     bool
-	err         error
-}
-
-func (c *client) logRequest(ctx context.Context, enabled bool, p logParams) {
-	if !enabled || c.logger == nil {
-		return
-	}
-	// Request/response bodies are deliberately NOT logged: they routinely carry
-	// credentials (login payloads) and bearer/refresh tokens. Only request
-	// metadata is logged; inspect payloads via tracing when needed.
-	fields := []any{
-		"method", p.method,
-		"url", p.url,
-		"downstream_service", c.downstreamService,
-		"status_code", p.statusCode,
-		"response_time", p.duration.String(),
-		"success", p.success,
-	}
-	if len(p.queryParams) > 0 {
-		fields = append(fields, "query_params", p.queryParams)
-	}
-	if p.err != nil {
-		fields = append(fields, "error", p.err)
-		c.logger.Error(ctx, "httpclient.request", "request failed", fields...)
-		return
-	}
-	c.logger.Info(ctx, "httpclient.request", "request completed", fields...)
-}
-
-// restyCarrier adapts resty.Request to propagation.TextMapCarrier.
-type restyCarrier struct{ r *resty.Request }
-
-func (c restyCarrier) Get(key string) string { return c.r.Header.Get(key) }
-func (c restyCarrier) Set(key, value string) { c.r.SetHeader(key, value) }
-func (c restyCarrier) Keys() []string {
-	keys := make([]string, 0, len(c.r.Header))
-	for k := range c.r.Header {
-		keys = append(keys, k)
-	}
-	return keys
-}
-
-func parseHeaders(h map[string][]string) map[string]string {
-	out := make(map[string]string, len(h))
-	for k, v := range h {
-		if len(v) > 0 {
-			out[k] = v[0]
-		}
-	}
-	return out
-}
-
-func statusCodeOf(r *resty.Response) int {
-	if r == nil {
-		return 0
-	}
-	return r.StatusCode()
+	return c.Do(ctx, http.MethodPatch, url, body, opts...)
 }

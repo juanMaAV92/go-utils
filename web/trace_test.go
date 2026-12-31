@@ -67,7 +67,7 @@ func TestTrace(t *testing.T) {
 	} {
 		attrs := map[string]string{}
 		for _, a := range spans[i].Attributes() {
-			attrs[string(a.Key)] = a.Value.Emit()
+			attrs[string(a.Key)] = a.Value.String()
 		}
 		if spans[i].Name() != want.name || attrs["http.route"] != want.route || attrs["http.response.status_code"] != want.status || spans[i].Status().Code != want.code {
 			t.Errorf("span %d: got %q %v %v, want %+v", i, spans[i].Name(), attrs, spans[i].Status(), want)
