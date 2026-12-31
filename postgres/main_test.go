@@ -38,3 +38,15 @@ func open(t testing.TB, setup string, change ...func(*Config)) (*DB, *logtest.Re
 
 // onePlace gives a pool with a single connection that does not wait long for it.
 func onePlace(c *Config) { c.MaxPoolSize, c.AcquireTimeout = 1, 50*time.Millisecond }
+
+// eventually waits until ok, however slow the machine is.
+func eventually(t testing.TB, what string, ok func() bool) {
+	t.Helper()
+	for t.Context().Err() == nil {
+		if ok() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("never happened: %s", what)
+}

@@ -103,13 +103,10 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) Ping(ctx context.Context) error {
 	conn, err := db.acquire(ctx)
 	if err != nil {
-		return err
+		return translate(ctx, err)
 	}
 	defer conn.Release()
-	if err := conn.Ping(ctx); err != nil {
-		return fmt.Errorf("postgres: ping: %w", err)
-	}
-	return nil
+	return translate(ctx, conn.Ping(ctx))
 }
 
 // Close waits for the connections in use and closes the pool. If ctx ends first it
@@ -141,5 +138,5 @@ func (db *DB) acquire(ctx context.Context) (*pgxpool.Conn, error) {
 	case waiting.Err() != nil:
 		return nil, ErrBusy
 	}
-	return nil, fmt.Errorf("postgres: connect: %w", err)
+	return nil, err
 }
