@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/juanMaAV92/go-utils/internal/lostreply"
 	"github.com/juanMaAV92/go-utils/redis"
 	"github.com/juanMaAV92/go-utils/redis/redistest"
 	"github.com/juanMaAV92/go-utils/web"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func open(t *testing.T, conn redistest.Conn) *redis.Cache {
@@ -156,5 +159,27 @@ func TestLimiter_WithWeb(t *testing.T) {
 	_ = c.Close(t.Context())
 	if w := call(); w.Code != 200 {
 		t.Errorf("without Redis the request goes through: got %d", w.Code)
+	}
+}
+
+func TestLimiter_LostReply(t *testing.T) {
+	conn := redistest.New(t)
+	direct := open(t, conn)
+	if err := take.Load(t.Context(), direct.Client()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	d := &lostreply.Dialer{Addr: conn.Addr(), Word: "evalsha"}
+	c, err := redis.New(t.Context(), redis.Config{Host: conn.Host, Port: conn.Port, KeyPrefix: conn.KeyPrefix}, nil,
+		redis.WithClientOptions(func(o *goredis.Options) { o.Dialer = d.Dial }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(t.Context()) }()
+	d.Arm()
+	if _, err := limiter(t, c, "api", 5, time.Hour).Allow(t.Context(), "a"); !errors.Is(err, redis.ErrMaybeApplied) || d.Armed() {
+		t.Errorf("got %v", err)
+	}
+	if got := allow(t, limiter(t, direct, "api", 5, time.Hour), "a"); got.Remaining != 3 {
+		t.Errorf("the lost one must count once: %+v", got)
 	}
 }

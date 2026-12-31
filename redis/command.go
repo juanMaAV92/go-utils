@@ -75,12 +75,10 @@ func maybeApplied(err error) error {
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
 		return err
 	}
-	return unknownResult{err}
+	return &unknownResult{err}
 }
 
-type unknownResult struct{ error }
+type unknownResult struct{ cause error }
 
-func (e unknownResult) Error() string {
-	return fmt.Sprintf("%v (it may have been applied)", e.error)
-}
-func (e unknownResult) Unwrap() error { return e.error }
+func (e *unknownResult) Error() string   { return fmt.Sprintf("%v (%v)", e.cause, ErrMaybeApplied) }
+func (e *unknownResult) Unwrap() []error { return []error{e.cause, ErrMaybeApplied} }

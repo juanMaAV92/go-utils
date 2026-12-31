@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juanMaAV92/go-utils/internal/logtest"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -351,31 +351,47 @@ func TestLostReply(t *testing.T) {
 			return c.Set(ctx, "n", "1")
 		}, stored("n", "1")},
 	} {
-		t.Run(name, func(t *testing.T) {
-			cfg := testConfig(t)
-			direct := goredis.NewClient(cfg.options())
-			defer func() { _ = direct.Close() }()
-			direct.Set(t.Context(), cfg.KeyPrefix+":old", "v", time.Minute)
-			if err := increase.Load(t.Context(), direct).Err(); err != nil {
-				t.Fatal(err)
+		for _, hang := range []bool{false, true} {
+			if hang && !tc.once {
+				continue // the caller has no time left to repeat it
 			}
-			losesReply(t, &cfg, "\n"+tc.word+"\r")
-			c, err := New(t.Context(), cfg, &logtest.Recorder{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = c.Close(t.Context()) }()
-			err = tc.run(t.Context(), c)
-			if tc.once != (err != nil) {
-				t.Fatalf("got %v", err)
-			}
-			if tc.once && !strings.Contains(err.Error(), "may have been applied") {
-				t.Errorf("it must say that it may have been applied: %v", err)
-			}
-			if tc.check != nil {
-				tc.check(t, c, direct)
-			}
-		})
+			t.Run(fmt.Sprintf("%s/hang=%t", name, hang), func(t *testing.T) {
+				cfg := testConfig(t)
+				direct := goredis.NewClient(cfg.options())
+				defer func() { _ = direct.Close() }()
+				direct.Set(t.Context(), cfg.KeyPrefix+":old", "v", time.Minute)
+				if err := increase.Load(t.Context(), direct).Err(); err != nil {
+					t.Fatal(err)
+				}
+				c, d := lossy(t, cfg, "\n"+tc.word+"\r")
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if hang {
+					// The caller gives up while it waits for the answer.
+					d.Hang = true
+					var stop context.CancelFunc
+					ctx, stop = context.WithTimeout(ctx, 200*time.Millisecond)
+					defer stop()
+				}
+				d.Arm()
+				err := tc.run(ctx, c)
+				if d.Armed() {
+					t.Fatal("no answer was lost")
+				}
+				if tc.once != (err != nil) {
+					t.Fatalf("got %v", err)
+				}
+				if tc.once && (!errors.Is(err, ErrMaybeApplied) || !strings.Contains(err.Error(), "may have been applied")) {
+					t.Errorf("it must say that it may have been applied: %v", err)
+				}
+				if hang && !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("got %v", err)
+				}
+				if tc.check != nil {
+					tc.check(t, c, direct)
+				}
+			})
+		}
 	}
 }
 

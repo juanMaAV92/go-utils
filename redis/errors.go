@@ -16,6 +16,10 @@ var (
 	ErrKeyNotSet   = errors.New("redis: key not set, the condition was not met") // WithNX or WithXX
 	ErrCorrupt     = errors.New("redis: the stored value cannot be read as the requested type")
 
+	// ErrMaybeApplied means that the answer to a write was lost, so nobody knows whether
+	// Redis applied it. It is only for those that are not sent again on their own.
+	ErrMaybeApplied = errors.New("it may have been applied")
+
 	// ErrBusy means that all the connections were in use for too long. The web
 	// package answers it with a 503.
 	ErrBusy = fmt.Errorf("redis: no connection available in time: %w", apierrors.ErrServiceUnavailable())
@@ -65,6 +69,9 @@ func translate(ctx context.Context, operation string, err error) error {
 	case answered:
 		return &hiddenError{"redis: " + operation + ": " + safeMessage(answer.Error()), []error{err}}
 	case ctx.Err() != nil:
+		if errors.Is(err, ErrMaybeApplied) {
+			return fmt.Errorf("redis: %s: %w", operation, &unknownResult{ctx.Err()})
+		}
 		return fmt.Errorf("redis: %s: %w", operation, ctx.Err())
 	case errors.Is(err, goredis.ErrPoolTimeout):
 		return fmt.Errorf("%w (%s)", ErrBusy, operation)

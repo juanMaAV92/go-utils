@@ -1,15 +1,15 @@
 package redis
 
 import (
-	"bytes"
 	"context"
 	"net"
 	"strconv"
-	"sync/atomic"
 	"testing"
 
 	"github.com/juanMaAV92/go-utils/internal/logtest"
+	"github.com/juanMaAV92/go-utils/internal/lostreply"
 	"github.com/juanMaAV92/go-utils/redis/redistest"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func testConfig(t testing.TB) Config {
@@ -72,55 +72,14 @@ func split(t testing.TB, l net.Listener) (string, int) {
 	return host, port
 }
 
-// losesReply puts a proxy in front of Redis. It closes the connection instead of
-// passing on the first reply to a command that contains word.
-func losesReply(t testing.TB, cfg *Config, word string) {
+// lossy is a Cache of cfg through a Dialer that loses an answer once it is armed.
+func lossy(t testing.TB, cfg Config, word string) (*Cache, *lostreply.Dialer) {
 	t.Helper()
-	target := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	l := listen(t)
-	cfg.Host, cfg.Port = split(t, l)
-	var lost atomic.Bool
-	go func() {
-		for {
-			client, err := l.Accept()
-			if err != nil {
-				return
-			}
-			server, err := net.Dial("tcp", target)
-			if err != nil {
-				_ = client.Close()
-				return
-			}
-			var lose atomic.Bool
-			go func() {
-				defer func() { _ = server.Close() }()
-				b := make([]byte, 64<<10)
-				for {
-					n, err := client.Read(b)
-					if err != nil {
-						return
-					}
-					if bytes.Contains(bytes.ToLower(b[:n]), []byte(word)) && lost.CompareAndSwap(false, true) {
-						lose.Store(true)
-					}
-					if _, err := server.Write(b[:n]); err != nil {
-						return
-					}
-				}
-			}()
-			go func() {
-				defer func() { _ = client.Close() }()
-				b := make([]byte, 64<<10)
-				for {
-					n, err := server.Read(b)
-					if err != nil || lose.Load() {
-						return
-					}
-					if _, err := client.Write(b[:n]); err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}()
+	d := &lostreply.Dialer{Addr: cfg.addr(), Word: word}
+	c, err := New(t.Context(), cfg, &logtest.Recorder{}, WithClientOptions(func(o *goredis.Options) { o.Dialer = d.Dial }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+	return c, d
 }

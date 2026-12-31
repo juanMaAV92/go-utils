@@ -1,17 +1,15 @@
 package sessions
 
 import (
-	"context"
 	"errors"
-	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/juanMaAV92/go-utils/internal/logtest"
+	"github.com/juanMaAV92/go-utils/internal/lostreply"
 	"github.com/juanMaAV92/go-utils/logger"
 	"github.com/juanMaAV92/go-utils/redis"
 	"github.com/juanMaAV92/go-utils/redis/redistest"
@@ -99,40 +97,12 @@ func TestRevokeAll(t *testing.T) {
 	}
 }
 
-// droppedReply closes the connection the first time that Redis answers to a script.
-type droppedReply struct {
-	net.Conn
-	armed *atomic.Bool
-	sent  bool
-}
-
-func (c *droppedReply) Write(b []byte) (int, error) {
-	if strings.Contains(string(b), "evalsha") && c.armed.CompareAndSwap(true, false) {
-		c.sent = true
-	}
-	return c.Conn.Write(b)
-}
-
-func (c *droppedReply) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b)
-	if err == nil && c.sent {
-		_ = c.Close()
-		return 0, net.ErrClosed
-	}
-	return n, err
-}
-
-func TestRevokeAll_LostReply(t *testing.T) {
+func TestLostReply(t *testing.T) {
 	conn := redistest.New(t)
 	direct := connect(t, conn)
-	var armed atomic.Bool
+	d := &lostreply.Dialer{Addr: conn.Addr(), Word: "evalsha"}
 	c, err := redis.New(t.Context(), redis.Config{Host: conn.Host, Port: conn.Port, KeyPrefix: conn.KeyPrefix}, nil,
-		redis.WithClientOptions(func(o *goredis.Options) {
-			o.Dialer = func(ctx context.Context, network, _ string) (net.Conn, error) {
-				inner, err := (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(conn.Host, strconv.Itoa(conn.Port)))
-				return &droppedReply{Conn: inner, armed: &armed}, err
-			}
-		}))
+		redis.WithClientOptions(func(o *goredis.Options) { o.Dialer = d.Dial }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,19 +111,33 @@ func TestRevokeAll_LostReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := revokeAllScript.Load(t.Context(), direct.Client()).Err(); err != nil {
-		t.Fatal(err)
-	}
-	id := create(t, s, "ana")
-	armed.Store(true)
-	if n, err := s.RevokeAll(t.Context(), "ana"); err == nil {
-		t.Errorf("it must not say that it closed %d", n)
-	}
-	if armed.Load() {
-		t.Fatal("no reply was lost")
-	}
-	if active(t, s, id) {
-		t.Error("it was applied")
+	for name, tc := range map[string]struct {
+		script *goredis.Script
+		run    func(id string) error
+	}{
+		"all": {revokeAllScript, func(string) error {
+			_, err := s.RevokeAll(t.Context(), "ana")
+			return err
+		}},
+		"listed": {revokeListedScript, func(id string) error {
+			return s.RevokeListed(t.Context(), "ana", publicID(id))
+		}},
+	} {
+		if err := tc.script.Load(t.Context(), direct.Client()).Err(); err != nil {
+			t.Fatal(err)
+		}
+		id := create(t, s, "ana")
+		d.Arm()
+		// Repeated, it would say that there was nothing to close.
+		if err := tc.run(id); !errors.Is(err, redis.ErrMaybeApplied) {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if d.Armed() {
+			t.Fatal("no answer was lost")
+		}
+		if active(t, s, id) {
+			t.Errorf("%s: it was applied", name)
+		}
 	}
 }
 

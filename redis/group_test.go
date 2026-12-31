@@ -210,3 +210,48 @@ func (h countHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 func (countHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return next
 }
+
+// A lost answer makes go-redis send the same script again. If in between the group was
+// invalidated, that must not bring back the mark of before.
+func TestGroup_RepeatedAfterInvalidate(t *testing.T) {
+	for name, run := range map[string]func(ctx context.Context, g *Group) error{
+		"GetOrSet": func(ctx context.Context, g *Group) error {
+			_, err := GetOrSet(ctx, g, "mine", func(context.Context) (string, error) { return "v", nil })
+			return err
+		},
+		"Set": func(ctx context.Context, g *Group) error { return g.Set(ctx, "mine", "v") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := testConfig(t)
+			other, err := New(t.Context(), cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = other.Close(t.Context()) }()
+			for _, s := range []*goredis.Script{readGroup, writeGroup} {
+				if err := s.Load(t.Context(), other.Client()).Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g := other.Group("g")
+			c, d := lossy(t, cfg, "evalsha")
+			d.Lost = func() {
+				if err := g.Set(t.Context(), "old", "old"); err != nil {
+					t.Error(err)
+				}
+				if err := g.Invalidate(t.Context()); err != nil {
+					t.Error(err)
+				}
+			}
+			d.Arm()
+			if err := run(t.Context(), c.Group("g")); err != nil {
+				t.Fatal(err)
+			}
+			if d.Armed() {
+				t.Fatal("no answer was lost")
+			}
+			wantMissing(t, g, "old")
+			wantValue(t, g, "mine", "v")
+		})
+	}
+}

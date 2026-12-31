@@ -37,14 +37,25 @@ func (g *Group) cache() *Cache { return g.c }
 // data is what goes before the mark in the name of the keys of any group.
 func (g *Group) data() string { return g.c.Key("~d:") }
 
-// readGroup returns the mark and the value. ARGV: data, key, mark to create if there is
-// none or ”, its TTL, and 'del' to delete the value.
-var readGroup = goredis.NewScript(`
+// newMark makes the mark different each time that a script runs. go-redis sends a script
+// again if its answer is lost, and the same mark would bring back what was invalidated in
+// between.
+const newMark = `
+local function new_mark(random)
+	local time = redis.call('TIME')
+	return random .. '-' .. time[1] .. '-' .. time[2]
+end
+`
+
+// readGroup returns the mark and the value. ARGV: data, key, text for the mark if
+// there is none (empty: do not create it), its TTL, and 'del' to delete the value.
+var readGroup = goredis.NewScript(newMark + `
 local mark = redis.call('GET', KEYS[1])
 if not mark then
 	if ARGV[3] == '' then return {false, false} end
-	redis.call('SET', KEYS[1], ARGV[3], 'PX', ARGV[4])
-	return {ARGV[3], false}
+	mark = new_mark(ARGV[3])
+	redis.call('SET', KEYS[1], mark, 'PX', ARGV[4])
+	return {mark, false}
 end
 local key = ARGV[1] .. mark .. ':' .. ARGV[2]
 local value = redis.call('GET', key)
@@ -52,15 +63,15 @@ if value and ARGV[5] == 'del' then redis.call('DEL', key) end
 return {mark, value}
 `)
 
-// writeGroup returns 1 if it wrote. ARGV: data, key, value, TTL, 'nx', 'xx' or ”,
-// 'keepttl' or ”, the mark to create if there is none, and the only mark that is good
-// or ”.
-var writeGroup = goredis.NewScript(`
+// writeGroup returns 1 if it wrote. ARGV: data, key, value, TTL, 'nx', 'xx' or empty,
+// 'keepttl' or empty, text for the mark if there is none, and the only mark that is good,
+// or empty for any.
+var writeGroup = goredis.NewScript(newMark + `
 local mark = redis.call('GET', KEYS[1])
 if ARGV[8] ~= '' and mark ~= ARGV[8] then return 2 end
 if not mark then
 	if ARGV[5] == 'xx' then return 0 end
-	mark = ARGV[7]
+	mark = new_mark(ARGV[7])
 	redis.call('SET', KEYS[1], mark, 'PX', ARGV[4])
 end
 local key = ARGV[1] .. mark .. ':' .. ARGV[2]
@@ -90,9 +101,9 @@ func (g *Group) get(ctx context.Context, key string, o getOptions) (string, erro
 }
 
 // read returns the mark of the group and the value of key. If there is no mark and
-// newMark is not empty, that one is set. It does not log.
-func (g *Group) read(ctx context.Context, key, newMark string, o getOptions) (mark, stored string, err error) {
-	keys, args := []string{g.mark}, []any{g.data(), key, newMark, unusedMark.Milliseconds(), ""}
+// random is not empty, one is made with it. It does not log.
+func (g *Group) read(ctx context.Context, key, random string, o getOptions) (mark, stored string, err error) {
+	keys, args := []string{g.mark}, []any{g.data(), key, random, unusedMark.Milliseconds(), ""}
 	run := g.c.RunRepeatable
 	if o.remove {
 		args[4], run = "del", g.c.RunScript

@@ -24,7 +24,7 @@ user, err := redis.GetOrSet(ctx, cache, "user:"+id, func(ctx context.Context) (U
 - El `ctx` de la función se cancela cuando ya nadie espera el resultado, no cuando se va el primero.
 - Un error de la función se devuelve tal cual y no se guarda.
 - Si lo guardado no se puede leer como ese tipo, por ejemplo tras cambiar el struct, se calcula de nuevo y queda un `Warning`.
-- Un fallo de Redis es un error, salvo con `WithSourceOnError`: entonces responde la función. Úsalo solo si la fuente aguanta todas las peticiones.
+- Un fallo de Redis es un error, salvo con `WithSourceOnError`: entonces responde la función. Úsalo solo si la fuente aguanta todas las peticiones. Si Redis no rechaza la conexión sino que no contesta, primero se agotan los reintentos: varias veces `REDIS_READ_TIMEOUT`.
 - **No lo llames dentro de una transacción de base de datos:** los demás recibirían, y Redis guardaría, datos sin confirmar.
 
 ## Leer y escribir
@@ -54,9 +54,10 @@ Los textos y bytes se guardan como están; lo demás, como JSON.
 | `ErrKeyNotFound` | La llave no existe |
 | `ErrKeyNotSet` | No se cumplió `WithNX` o `WithXX` |
 | `ErrCorrupt` | Lo guardado no se puede leer como ese tipo |
+| `ErrMaybeApplied` | Se perdió la respuesta y no se sabe si se aplicó. Ver abajo |
 | `ErrBusy` | Todas las conexiones estuvieron ocupadas. `web` responde 503 |
 
-**Si se pierde la respuesta:** `Increment`, `Publish`, `WithNX`, `WithXX` y `WithDeleteAfterGet` no se repiten solos, porque contarían dos veces o darían una respuesta falsa. El error dice `it may have been applied`. Lo demás se reintenta.
+**Si se pierde la respuesta:** `Increment`, `Publish`, `WithNX`, `WithXX`, `WithDeleteAfterGet` y `RunScript` no se repiten solos, porque contarían dos veces o darían una respuesta falsa: el error es `ErrMaybeApplied`. Lo demás se reintenta; por eso `Delete` puede decir que borró menos de lo que borró.
 
 **`WithNX` como candado:** con un TTL sirve para no repetir un trabajo, no como garantía. Si el trabajo dura más que el TTL, otro puede empezar.
 
@@ -138,7 +139,7 @@ cache, err := redis.New(ctx, redis.Config{Host: conn.Host, Port: conn.Port, KeyP
 | `go-utils/v2/cache/redis` | `go-utils/redis` |
 | `redis.Cache` (interfaz) | `*redis.Cache`. Simula tu repositorio, o prueba con `redistest` |
 | `cache.Get(ctx, key, &v)` | `v, err := redis.Get[T](ctx, cache, key)` |
-| `cache.GetOrSet(ctx, key, &v, fn)` | `v, err := redis.GetOrSet(ctx, cache, key, fn)`; `fn` recibe un `ctx` y devuelve `T` |
+| `cache.GetOrSet(ctx, key, &v, fn)` | `v, err := redis.GetOrSet(ctx, cache, key, fn)`; `fn` recibe un `ctx` y devuelve `T`. Que devuelva el tipo real, no `any` |
 | `cache.Delete` devolvía `error` | Devuelve también cuántas había |
 | `WithTTL(0)` guardaba para siempre | Es un error; usa `WithPersist()` |
 | `TTL` devolvía `-2` y `-1` | `ErrKeyNotFound` y `redis.NoExpiry` |

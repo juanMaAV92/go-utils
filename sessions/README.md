@@ -37,5 +37,6 @@ n, err := store.RevokeAll(ctx, user.ID)                    // tras cambiar la co
 - **El id es la credencial.** Son 256 bits al azar; Redis guarda solo su hash, así que no se puede recuperar. No lo escribas en logs: para eso está `PublicID`.
 - **La cookie** va con `HttpOnly`, `Secure` y `SameSite`.
 - **Redis sin memoria:** si expulsa el índice de un usuario, sus sesiones dejan de servir y debe entrar otra vez. Es a propósito: `RevokeAll` no podría cerrarlas. Con `maxmemory-policy noeviction`, o un Redis aparte de la caché, no pasa.
+- **Errores:** el paquete no los registra; hazlo tú, o devuélvelos desde un `web.Handler`. Con `redis.ErrMaybeApplied`, `RevokeAll` y `RevokeListed` pudieron haberse aplicado: repetirlos es seguro.
 - Necesita Redis 6.2 o superior, de un solo nodo (sin Cluster).
 - Los datos se guardan como JSON al crear la sesión y no se actualizan. Si cambian los permisos, cierra las sesiones con `RevokeAll`.
