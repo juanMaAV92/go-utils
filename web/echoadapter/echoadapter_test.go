@@ -84,15 +84,17 @@ func TestHTTPErrorHandler_LogsCause(t *testing.T) {
 }
 
 func TestHTTPErrorHandler_Committed(t *testing.T) {
-	rec, log := serve(func(c echo.Context) error {
-		_ = c.String(200, "half")
-		return stderrors.New("the disk is full")
-	})
-	if rec.Code != 200 || rec.Body.String() != "half" {
-		t.Errorf("got %d %s", rec.Code, rec.Body)
-	}
-	if len(log.Entries(logger.ErrorLevel)) != 1 {
-		t.Errorf("the failure must be logged: %s", log.Text())
+	for _, err := range []error{stderrors.New("the disk is full"), errors.ErrConflict("taken"), echo.NewHTTPError(404)} {
+		rec, log := serve(func(c echo.Context) error {
+			_ = c.String(200, "half")
+			return err
+		})
+		if rec.Code != 200 || rec.Body.String() != "half" {
+			t.Errorf("got %d %s", rec.Code, rec.Body)
+		}
+		if len(log.Entries(logger.ErrorLevel)) != 1 {
+			t.Errorf("%v is lost: %s", err, log.Text())
+		}
 	}
 }
 

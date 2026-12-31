@@ -29,7 +29,7 @@ Crea un cliente por servicio al arrancar y compártelo: cada uno tiene sus propi
 | `nil` | Sin cuerpo |
 | `string`, `[]byte` | Tal cual |
 | `io.Reader` | Tal cual, sin cargarlo en memoria. No se reintenta |
-| Otro valor | Como JSON |
+| Otro valor | Como JSON, o como XML si el `Content-Type` es XML |
 
 Sin `Content-Type` propio se usa `application/json`. Con un cuerpo JSON o XML, `Accept` toma el mismo valor si no lo defines.
 
@@ -106,5 +106,5 @@ func download(w http.ResponseWriter, r *http.Request) error {
 ## Seguridad
 
 - Logs y trazas ocultan credenciales por nombre, en cabeceras, parámetros y cuerpos. Un dato personal, como un correo, solo se oculta si lo agregas con `WithSensitiveKeys`.
-- Si el otro servicio redirige a otro dominio, las cabeceras sensibles no viajan.
+- Si el otro servicio redirige a otro dominio solo viajan cabeceras inofensivas, como `Accept` o `Range`. Con un 307 o 308 el cuerpo sí se envía al nuevo dominio, como en cualquier cliente HTTP.
 - Cada intento es un span de tipo cliente y propaga `traceparent`.

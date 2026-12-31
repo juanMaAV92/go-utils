@@ -73,8 +73,8 @@ func WithBodyLogging(enable bool) ClientOption {
 	return func(c *clientConfig) { c.bodyLogging = enable }
 }
 
-// WithSensitiveKeys hides more fields, parameters and headers, besides
-// redact.DefaultKeys. A redirect to another host drops those headers.
+// WithSensitiveKeys hides more fields and parameters in logs and traces, besides
+// redact.DefaultKeys.
 func WithSensitiveKeys(keys ...string) ClientOption {
 	return func(c *clientConfig) { c.sensitiveKeys = append(c.sensitiveKeys, keys...) }
 }

@@ -121,15 +121,16 @@ func TestDo_RedirectDropsSecrets(t *testing.T) {
 	back = first.URL + "/same"
 
 	c := New(nil, WithBaseURL(first.URL), WithDefaultHeaders(map[string]string{"X-Api-Key": "k"}), WithSensitiveKeys("X-Signed-By"))
-	secrets := []string{"X-Api-Key", "Authorization", "X-Auth-Token", "X-Signed-By"}
+	// Most of these are not in redact.DefaultKeys: nobody can know every name.
+	secrets := []string{"X-Api-Key", "Authorization", "X-Auth-Token", "X-Signed-By", "X-Internal-Key", "X-User-Email", "Baggage"}
 	call := func(path string) {
 		t.Helper()
 		got = nil
-		if _, err := c.Get(t.Context(), path+"?token=abc", WithAuthToken("t"), WithHeaders(map[string]string{"X-Auth-Token": "t", "X-Signed-By": "s", "Accept": "text/csv"})); err != nil {
+		if _, err := c.Get(t.Context(), path+"?token=abc", WithAuthToken("t"), WithHeaders(map[string]string{"X-Auth-Token": "t", "X-Signed-By": "s", "X-Internal-Key": "k", "X-User-Email": "a@x.com", "Baggage": "b", "Accept": "text/csv", "Range": "bytes=0-9"})); err != nil {
 			t.Fatal(err)
 		}
-		if got.Get("Accept") != "text/csv" {
-			t.Errorf("%s: Accept is lost", path)
+		if got.Get("Accept") != "text/csv" || got.Get("Range") != "bytes=0-9" || got.Get("User-Agent") == "" {
+			t.Errorf("%s: got %v", path, got)
 		}
 	}
 	call("/same")
@@ -460,7 +461,11 @@ func TestDo_BodyAndHeaders(t *testing.T) {
 		"reader":       {strings.NewReader("raw"), []RequestOption{WithHeader("content-type", "text/csv")}, seen{"raw", "text/csv", ""}},
 		"struct":       {map[string]int{"a": 1}, nil, seen{`{"a":1}`, js, js}},
 		"custom types": {"<a/>", []RequestOption{WithHeaders(map[string]string{"Content-Type": "text/xml", "Accept": "*/*"})}, seen{"<a/>", "text/xml", "*/*"}},
-		"form":         {"ignored", []RequestOption{WithFormData(map[string]string{"a": "1 2"}), WithFormData(map[string]string{"b": "3"})}, seen{"a=1+2&b=3", "application/x-www-form-urlencoded", ""}},
+		"xml struct": {struct {
+			XMLName struct{} `xml:"a"`
+			B       int      `xml:"b"`
+		}{B: 1}, []RequestOption{WithHeader("Content-Type", "application/xml")}, seen{"<a><b>1</b></a>", "application/xml", "application/xml"}},
+		"form": {"ignored", []RequestOption{WithFormData(map[string]string{"a": "1 2"}), WithFormData(map[string]string{"b": "3"})}, seen{"a=1+2&b=3", "application/x-www-form-urlencoded", ""}},
 	} {
 		if resp, err := c.Post(t.Context(), "http://h/", tc.body, tc.opts...); err != nil || got != tc.want {
 			t.Errorf("%s: got %+v, %v", name, got, err)

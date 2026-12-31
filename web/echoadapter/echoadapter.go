@@ -32,6 +32,7 @@ func HTTPErrorHandler(log logger.Logger) echo.HTTPErrorHandler {
 		var w http.ResponseWriter = c.Response()
 		if c.Response().Committed {
 			w = discard{}
+			err = errors.ErrInternalServer().WithCause(err) // so that a 4xx is logged too
 		}
 		web.WriteError(w, c.Request(), log, err)
 	}

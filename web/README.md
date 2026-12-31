@@ -25,7 +25,7 @@ Hay un servicio completo en [`example_test.go`](example_test.go).
 
 | El handler devuelve | Respuesta | Log |
 |---|---|---|
-| `*errors.ErrorResponse`, solo o envuelto | La suya | Solo si es 5xx, con su causa |
+| `*errors.ErrorResponse`, solo o envuelto | La suya | Si es 5xx, con su causa, o si la respuesta ya había empezado |
 | Un cuerpo más grande que el límite | 413 | — |
 | Cualquier otro error, o un `panic` con `Recover` | 500 con un texto genérico | Causa completa, ruta e id de petición |
 | Un error después de empezar a responder | Lo que ya se envió | Igual que arriba |

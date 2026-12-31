@@ -139,7 +139,10 @@ func (s *Server) serve(ctx context.Context, stop func()) error {
 		return fmt.Errorf("web: serve: %w", err)
 	case <-ctx.Done():
 	}
-	stop() // from here on a signal has its usual effect
+	stop()
+	// From here on a signal ends the process, even if the program also handles them,
+	// as with a ctx from signal.NotifyContext.
+	signal.Reset(syscall.SIGINT, syscall.SIGTERM)
 	s.draining.Store(true)
 	s.info("stopping")
 	time.Sleep(s.drainDelay)

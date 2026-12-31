@@ -87,16 +87,20 @@ func TestWriteError_WithoutLogger(t *testing.T) {
 func TestHandler_ErrorAfterWrite(t *testing.T) {
 	log := &logtest.Recorder{}
 	m := NewMux(log)
+	var fails error
 	m.Handle("GET /", func(w http.ResponseWriter, _ *http.Request) error {
 		_, _ = io.WriteString(w, `{"a":1}`)
-		return stderrors.New("boom")
+		return fails
 	})
-	w := serve(m, "GET", "/", "")
-	if w.Code != 200 || w.Body.String() != `{"a":1}` {
-		t.Errorf("got %d %s", w.Code, w.Body)
-	}
-	if len(log.Entries(logger.ErrorLevel)) != 1 {
-		t.Errorf("got %s", log.Text())
+	for i, err := range []error{stderrors.New("boom"), errors.ErrConflict("taken")} {
+		fails = err
+		w := serve(m, "GET", "/", "")
+		if w.Code != 200 || w.Body.String() != `{"a":1}` {
+			t.Errorf("got %d %s", w.Code, w.Body)
+		}
+		if len(log.Entries(logger.ErrorLevel)) != i+1 {
+			t.Errorf("%v is lost: %s", err, log.Text())
+		}
 	}
 }
 

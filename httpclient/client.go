@@ -17,7 +17,8 @@ import (
 // Client is the interface for making outbound HTTP requests.
 //
 // The body can be nil, a string, []byte, an io.Reader, which is sent without
-// loading it in memory and never retried, or any other value, sent as JSON.
+// loading it in memory and never retried, or any other value, sent as JSON,
+// or as XML if the Content-Type says so.
 //
 // A response that is not 2xx returns both the Response and a *StatusError. Any other
 // failure returns the cause without the URL; the Response is nil, or has only the

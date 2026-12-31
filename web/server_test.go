@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"reflect"
 	"strings"
 	"sync"
@@ -164,7 +165,7 @@ func TestServer_PortInUse(t *testing.T) {
 
 // The child process of this test has a request that never ends.
 func TestServer_SecondSignal(t *testing.T) {
-	if os.Getenv("WEB_TEST_SERVER") == "1" {
+	if mode := os.Getenv("WEB_TEST_SERVER"); mode != "" {
 		m := NewMux(nil)
 		m.Handle("GET /", func(http.ResponseWriter, *http.Request) error { _, _ = os.Stdout.WriteString("entered\n"); select {} })
 		s := NewServer("127.0.0.1:0", m, nil, WithShutdownTimeout(time.Hour))
@@ -178,11 +179,21 @@ func TestServer_SecondSignal(t *testing.T) {
 			}
 			_, _ = os.Stdout.WriteString("draining\n")
 		}()
-		_ = s.Run(context.Background())
+		ctx := context.Background()
+		if mode == "own handler" { // as many programs do in main
+			ctx, _ = signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+		}
+		_ = s.Run(ctx)
 		os.Exit(0)
 	}
+	for _, mode := range []string{"plain", "own handler"} {
+		t.Run(mode, func(t *testing.T) { secondSignal(t, mode) })
+	}
+}
+
+func secondSignal(t *testing.T, mode string) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestServer_SecondSignal$")
-	cmd.Env = append(os.Environ(), "WEB_TEST_SERVER=1")
+	cmd.Env = append(os.Environ(), "WEB_TEST_SERVER="+mode)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

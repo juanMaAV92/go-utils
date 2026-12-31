@@ -35,7 +35,8 @@ func ToErrorResponse(err error) *errors.ErrorResponse {
 }
 
 // WriteError answers with err as JSON and logs the cause if it is a 5xx. If the
-// response has already started it only logs. A nil err does nothing.
+// response has already started it only logs, whatever the status: nobody else will
+// know about err. A nil err does nothing.
 func WriteError(w http.ResponseWriter, r *http.Request, log logger.Logger, err error) {
 	if err != nil {
 		writeError(w, r, log, err)
@@ -45,14 +46,15 @@ func WriteError(w http.ResponseWriter, r *http.Request, log logger.Logger, err e
 func writeError(w http.ResponseWriter, r *http.Request, log logger.Logger, err error, extra ...any) {
 	resp := ToErrorResponse(err)
 	s := stateOf(r.Context())
-	if resp.HttpCode >= 500 {
+	started := s != nil && s.w.status != 0
+	if resp.HttpCode >= 500 || started {
 		gone := stderrors.Is(r.Context().Err(), context.Canceled)
 		logFailure(r, s, log, resp.HttpCode, err, gone, extra)
 		if gone && s != nil {
 			s.status = statusClientGone
 		}
 	}
-	if s != nil && s.w.status != 0 {
+	if started {
 		return
 	}
 	body, encodeErr := json.Marshal(resp)

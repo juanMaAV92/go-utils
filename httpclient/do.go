@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -112,7 +113,11 @@ func (c *client) prepare(req *call, rawURL string, body any, cfg *requestConfig)
 	case io.Reader:
 		req.stream = b
 	default:
-		if req.body, err = json.Marshal(b); err != nil {
+		encode := json.Marshal
+		if strings.Contains(req.header.Get("Content-Type"), "xml") {
+			encode = xml.Marshal
+		}
+		if req.body, err = encode(b); err != nil {
 			return c.fail(req.method, fmt.Errorf("encode the body: %w", err))
 		}
 	}
@@ -283,8 +288,16 @@ func (c *client) fail(method string, err error) error {
 	return &requestError{text: "httpclient: " + method + " " + c.config.serviceName + ": " + c.redactor.Error(err), err: err}
 }
 
-// checkRedirect drops the credentials when the request leaves its host. net/http
-// only knows about Authorization and Cookie, and puts the last URL in Referer.
+// travels has the headers that another host may see. Any other one could be a
+// credential with a name that nobody told us.
+var travels = map[string]bool{
+	"Accept": true, "Accept-Encoding": true, "Accept-Language": true, "Content-Type": true, "User-Agent": true,
+	"Range": true, "If-Match": true, "If-None-Match": true, "If-Modified-Since": true, "If-Unmodified-Since": true, "If-Range": true,
+	"Traceparent": true, "Tracestate": true,
+}
+
+// checkRedirect drops the headers when the request leaves its host. net/http only
+// drops Authorization and Cookie, and puts the last URL in Referer.
 func (c *client) checkRedirect(r *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
@@ -296,7 +309,7 @@ func (c *client) checkRedirect(r *http.Request, via []*http.Request) error {
 	}
 	if left || first.Scheme == "https" && r.URL.Scheme != "https" {
 		for name := range r.Header {
-			if name == "Referer" || c.redactor.IsSensitive(name) {
+			if !travels[name] {
 				delete(r.Header, name)
 			}
 		}
