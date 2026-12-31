@@ -16,6 +16,10 @@ r.Value(v)                              // struct, mapa, slice…
 
 Un `Redactor` no cambia después de creado: crea uno y compártelo entre goroutines. Ningún método modifica lo que recibe.
 
+## Seguir un id sin mostrarlo
+
+`redact.Fingerprint(sessionID)` devuelve 12 caracteres, siempre los mismos para el mismo id. Úsalo solo con ids aleatorios: la huella de un correo o un documento se puede revertir probando valores.
+
 ## Qué oculta
 
 - El valor de un campo **por su nombre**. No distingue mayúsculas, `_` ni `-`: `access_token`, `accessToken` y `Access-Token` son el mismo. También reconoce `db.password` y `user[password]`, y los nombres por defecto al final de uno más largo: `DB_PASSWORD`, `stripeApiKey`, `X-Auth-Token`.

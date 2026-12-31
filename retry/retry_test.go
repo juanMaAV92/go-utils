@@ -165,3 +165,35 @@ func TestIsTransientStatus(t *testing.T) {
 		}
 	}
 }
+
+type busyError struct{ wait time.Duration }
+
+func (busyError) Error() string               { return "busy" }
+func (busyError) Retryable() bool             { return true }
+func (e busyError) RetryAfter() time.Duration { return e.wait }
+
+func TestDo_RetryAfter(t *testing.T) {
+	for name, c := range map[string]struct {
+		wait  time.Duration
+		want  time.Duration
+		calls int
+	}{
+		"longer than the delay":     {3 * time.Second, 3 * time.Second, 2},
+		"longer than the maximum":   {time.Minute, 0, 1},
+		"negative means no opinion": {-time.Second, 100 * time.Millisecond, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				fn, calls := failing(1, fmt.Errorf("call: %w", busyError{c.wait}))
+				_, err := Do(t.Context(), Policy{}, fn)
+				if *calls != c.calls || (err == nil) != (c.calls == 2) {
+					t.Errorf("got %v after %d calls", err, *calls)
+				}
+				if d := time.Since(start); d < c.want/2 || d > c.want {
+					t.Errorf("waited %s, want %s", d, c.want)
+				}
+			})
+		})
+	}
+}

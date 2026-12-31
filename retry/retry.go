@@ -42,6 +42,9 @@ func (p Policy) withDefaults() Policy {
 // runs out of attempts, and returns its last error. Each wait is random between
 // half and all of the exponential delay.
 //
+// An error with a RetryAfter() time.Duration method anywhere in its chain sets the
+// shortest wait. If that is more than MaxDelay, Do returns the error at once.
+//
 // It stops when ctx ends, and does not start a wait that would outlast the
 // deadline of ctx: it returns the last error at once.
 func Do[T any](ctx context.Context, p Policy, fn func(ctx context.Context) (T, error)) (T, error) {
@@ -60,6 +63,14 @@ func Do[T any](ctx context.Context, p Policy, fn func(ctx context.Context) (T, e
 			return zero, err
 		}
 		wait := delay/2 + rand.N(delay/2+1)
+		var hint interface{ RetryAfter() time.Duration }
+		if errors.As(err, &hint) {
+			if after := hint.RetryAfter(); after > p.MaxDelay {
+				return zero, err
+			} else if after > wait {
+				wait = after
+			}
+		}
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= wait {
 			return zero, err
 		}
