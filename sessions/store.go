@@ -97,7 +97,7 @@ type Session[T any] struct {
 // not stored, so it cannot be recovered. data is kept as JSON.
 func (s *Store) Create(ctx context.Context, userID string, data any) (id string, err error) {
 	if userID == "" {
-		return "", errors.New("sessions: a user is required")
+		return "", errNoUser
 	}
 	encoded, err := json.Marshal(data)
 	if err != nil {

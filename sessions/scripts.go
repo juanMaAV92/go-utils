@@ -75,3 +75,34 @@ if user then
 end
 return 1
 `)
+
+// listScript. KEYS: index. ARGV: what goes before the id of a session. It returns the
+// fields of getScript for each one.
+var listScript = goredis.NewScript(`
+local time = redis.call('TIME')
+local now = time[1] * 1000 + math.floor(time[2] / 1000)
+local ids = redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. string.format('%.0f', now), '+inf', 'WITHSCORES')
+local out = {}
+for i = 1, #ids, 2 do
+	local s = redis.call('HMGET', ARGV[1] .. ids[i], 'user', 'data', 'start')
+	if s[1] then out[#out + 1] = {ids[i], s[1], s[2], s[3], string.format('%.0f', ids[i + 1])} end
+end
+return out
+`)
+
+// revokeListedScript returns 1 if it closed the session. KEYS: session, index. ARGV:
+// public id and user.
+var revokeListedScript = goredis.NewScript(`
+if redis.call('HGET', KEYS[1], 'user') ~= ARGV[2] then return 0 end
+redis.call('DEL', KEYS[1])
+return redis.call('ZREM', KEYS[2], ARGV[1])
+`)
+
+// revokeAllScript returns how many it closed. KEYS: index. ARGV: what goes before the id
+// of a session.
+var revokeAllScript = goredis.NewScript(`
+local n = 0
+for _, id in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do n = n + redis.call('DEL', ARGV[1] .. id) end
+redis.call('DEL', KEYS[1])
+return n
+`)
