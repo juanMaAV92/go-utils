@@ -76,3 +76,9 @@ Al recibir `SIGTERM`: `Ready` pasa a 503, espera `WithDrainDelay`, deja terminar
 Los tiempos límite tienen valores por defecto. `WithWriteTimeout`, 60 s, también corta descargas largas: súbelo si envías archivos grandes.
 
 `Live` solo dice que el proceso responde. Las dependencias van en `Ready`: reiniciar el servicio no arregla una base caída.
+
+Cada comprobación tiene 2 s y una sola ejecución a la vez, que comparten las peticiones que coinciden. Si una ignora su contexto y se queda colgada, `Ready` responde 503 hasta que esa ejecución termine: usa siempre el `ctx` que recibe.
+
+## WebSockets
+
+`w` cumple `http.Hijacker`, así que las librerías de WebSocket funcionan dentro de un `Handler`. En los logs y trazas la petición queda con estado 101. Como en `net/http`, el apagado no espera ni cierra esas conexiones: ciérralas tú.

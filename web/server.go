@@ -179,20 +179,23 @@ func runLimited(ctx context.Context, limit time.Duration, fn func(ctx context.Co
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() {
-		defer func() {
-			if v := recover(); v != nil {
-				done <- fmt.Errorf("panic: %v", v)
-			}
-		}()
-		done <- fn(ctx)
-	}()
+	go func() { done <- call(ctx, fn) }()
 	select {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// call runs fn. A panic becomes an error.
+func call(ctx context.Context, fn func(ctx context.Context) error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v", v)
+		}
+	}()
+	return fn(ctx)
 }
 
 func (s *Server) info(message string, args ...any) {

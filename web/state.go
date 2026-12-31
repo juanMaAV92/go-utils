@@ -1,8 +1,10 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 )
@@ -68,6 +70,17 @@ func (w *responseWriter) ReadFrom(r io.Reader) (int64, error) {
 func (w *responseWriter) Flush() {
 	w.start()
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Hijack hands over the connection, as WebSocket libraries need. If the original
+// cannot, as in HTTP/2, the error is http.ErrNotSupported and the response can still
+// be written.
+func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil && w.status == 0 {
+		w.status = http.StatusSwitchingProtocols // nothing else may be written
+	}
+	return conn, rw, err
 }
 
 // Unwrap lets http.ResponseController reach the original.
