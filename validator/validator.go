@@ -1,6 +1,7 @@
 package validator
 
 import (
+	stderrors "errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -43,7 +44,8 @@ type Binder interface {
 }
 
 // Validate validates a struct or a slice/array of structs.
-// Returns *errors.ErrorResponse (HTTP 422) listing all failing fields.
+// Returns *errors.ErrorResponse (HTTP 422) listing all failing fields, or HTTP 500
+// with the cause when data cannot be validated at all (a nil pointer, not a struct).
 func (val *Validator) Validate(data any) error {
 	if data == nil {
 		return nil
@@ -70,17 +72,19 @@ func (val *Validator) Validate(data any) error {
 // BindAndValidate binds the request body into req and then validates it.
 func (val *Validator) BindAndValidate(binder Binder, req any) error {
 	if err := binder.Bind(req); err != nil {
-		return errors.New(http.StatusBadRequest, errors.InvalidRequestCode, []string{"invalid request format"})
+		return errors.New(http.StatusBadRequest, errors.InvalidRequestCode, []string{"invalid request format"}).WithCause(err)
 	}
 	return val.Validate(req)
 }
 
 func (val *Validator) formatErrors(err error) error {
-	var messages []string
-	if ve, ok := err.(validator.ValidationErrors); ok {
-		for _, fe := range ve {
-			messages = append(messages, formatFieldError(fe))
-		}
+	var ve validator.ValidationErrors
+	if !stderrors.As(err, &ve) {
+		return errors.ErrInternalServer().WithCause(err)
+	}
+	messages := make([]string, 0, len(ve))
+	for _, fe := range ve {
+		messages = append(messages, formatFieldError(fe))
 	}
 	return errors.New(http.StatusUnprocessableEntity, errors.ValidationErrorCode, messages)
 }

@@ -1,107 +1,38 @@
 # validator
 
-Struct validation via [go-playground/validator](https://github.com/go-playground/validator) with structured error output compatible with the `errors` package.
-
-## Key behaviors
-
-- JSON tag names in error messages — `"email is required"`, not `"Email is required"`
-- All failing fields returned in a single response — no fail-fast
-- Structs and slices/arrays supported
-- Singleton instance — safe to call `New()` anywhere
-- Validation failure → HTTP 422 with `VALIDATION_ERROR` code
-- Bind failure → HTTP 400 with `INVALID_REQUEST` code
-
-## Interface
+Valida structs con [go-playground/validator](https://github.com/go-playground/validator) y devuelve errores del paquete `errors`.
 
 ```go
-type Validator struct{ ... }
+v := validator.New() // siempre la misma instancia
 
-func New() *Validator
-func (v *Validator) Validate(data any) error
-func (v *Validator) BindAndValidate(binder Binder, req any) error
-
-type Binder interface {
-    Bind(any) error
-}
+err := v.Validate(req)            // struct, slice o array
+err := v.BindAndValidate(c, &req) // c: cualquier tipo con Bind(any) error
 ```
 
-## Usage
-
-```go
-import "github.com/juanMaAV92/go-utils/validator"
-
-v := validator.New()
-
-// Validate a struct
-err := v.Validate(req)
-
-// Bind + validate in one call (works with Echo, Gin, Chi, net/http — any Binder)
-err := v.BindAndValidate(c, &req)
-```
-
-### Echo setup
-
-```go
-import (
-    "github.com/juanMaAV92/go-utils/validator"
-    "github.com/labstack/echo/v4"
-)
-
-e := echo.New()
-e.Validator = validator.New()   // *Validator implements echo.Validator
-```
-
-Wait — to satisfy `echo.Validator`, Echo expects `Validate(i interface{}) error`. `*Validator` already implements that signature, so the assignment works directly.
-
-## Error response
+| Resultado | HTTP | `code` |
+|---|---|---|
+| Campos inválidos: los informa todos, con su nombre en JSON | 422 | `VALIDATION_ERROR` |
+| No se pudo leer el cuerpo; el error original queda como causa | 400 | `INVALID_REQUEST` |
+| El dato no se puede validar (puntero nulo, no es un struct); el error original queda como causa | 500 | `INTERNAL_ERROR` |
 
 ```json
 {
   "code": "VALIDATION_ERROR",
-  "messages": [
-    "email is required",
-    "username must be at least 3 characters",
-    "age must be greater than or equal to 18"
-  ]
+  "messages": ["email is required", "username must be at least 3 characters"]
 }
 ```
 
-Bind failure:
-```json
-{
-  "code": "INVALID_REQUEST",
-  "messages": ["invalid request format"]
-}
-```
+En un slice, el mensaje indica la posición: `[1].name is required`. `*Validator` sirve directamente como `e.Validator` en Echo.
 
-## Supported tags
+## Mensajes
 
-| Tag | Message |
+| Tag | Mensaje |
 |---|---|
-| `required` | `{field} is required` |
-| `email` | `{field} must be a valid email` |
-| `url` | `{field} must be a valid URL` |
-| `uuid` | `{field} must be a valid UUID` |
-| `min` | `{field} must be at least {n}` + unit¹ |
-| `max` | `{field} must be at most {n}` + unit¹ |
-| `len` | `{field} must be exactly {n}` + unit¹ |
-| `gt` / `gte` / `lt` / `lte` | numeric range messages |
-
-¹ Unit depends on the field kind: ` characters` for strings, ` items` for slices/maps/arrays, and nothing for numbers (e.g. `amount must be at least 10`).
-| `oneof` | `{field} must be one of: {values}` |
-| `numeric` / `alpha` / `alphanum` | format messages |
-| `datetime` | `{field} must be a valid datetime` |
-| `required_if` / `required_unless` / `required_with` / `required_without` | conditional messages |
-| _(unknown)_ | `{field} is invalid ({tag})` |
-
-## Slice validation
-
-```go
-type Item struct {
-    Name string `json:"name" validate:"required"`
-}
-
-items := []Item{{Name: "ok"}, {Name: ""}}
-err := v.Validate(items)
-// → "[1].name is required"
-```
+| `required` | `{campo} is required` |
+| `email`, `url`, `uuid`, `datetime` | `{campo} must be a valid …` |
+| `min`, `max`, `len` | `{campo} must be at least / at most / exactly {n}`, más `characters` en textos o `items` en listas |
+| `gt`, `gte`, `lt`, `lte` | `{campo} must be greater than / less than …` |
+| `oneof` | `{campo} must be one of: {valores}` |
+| `numeric`, `alpha`, `alphanum` | mensaje de formato |
+| `required_if`, `required_unless`, `required_with`, `required_without` | mensaje condicional |
+| otro | `{campo} is invalid ({tag})` |
