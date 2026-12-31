@@ -85,7 +85,7 @@ func logFailure(r *http.Request, s *state, log logger.Logger, status int, err er
 	}
 	args := []any{"error", text, "status", status, "method", r.Method, "path", redactor.URL(r.URL.Path)}
 	if s != nil {
-		args = append(args, "route", s.route)
+		args = append(args, "route", s.path())
 		if s.requestID != "" {
 			args = append(args, "request_id", s.requestID)
 		}

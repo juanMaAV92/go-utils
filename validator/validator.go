@@ -86,7 +86,7 @@ func (val *Validator) formatErrors(err error) error {
 	for _, fe := range ve {
 		messages = append(messages, formatFieldError(fe))
 	}
-	return errors.New(http.StatusUnprocessableEntity, errors.ValidationErrorCode, messages)
+	return errors.New(http.StatusBadRequest, errors.ValidationErrorCode, messages)
 }
 
 func formatFieldError(fe validator.FieldError) string {

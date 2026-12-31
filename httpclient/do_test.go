@@ -586,3 +586,23 @@ func TestDo_Verbs(t *testing.T) {
 		}
 	}
 }
+
+// The same fields as in the services of the other languages.
+func TestLog_SharedContract(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	log := &logtest.Recorder{}
+	c := New(log, WithLogging(true), WithServiceName("payments"))
+	_, _ = c.Get(t.Context(), srv.URL)
+	srv.Close()
+	_, _ = c.Get(t.Context(), srv.URL)
+	lines := log.Entries()
+	if len(lines) != 2 || lines[0].Step != "http.client" || lines[0].Fields["client"] != "payments" || lines[0].Fields["status"] != 204 {
+		t.Fatalf("got %+v", lines)
+	}
+	if d, ok := lines[0].Fields["duration_ms"].(float64); !ok || d <= 0 {
+		t.Errorf("duration_ms: got %v", lines[0].Fields["duration_ms"])
+	}
+	if _, ok := lines[1].Fields["status"]; ok {
+		t.Error("without an answer there is no status")
+	}
+}

@@ -97,7 +97,7 @@ func newOptions(opts []Option) options {
 }
 
 // FromQuery reads page and limit. A missing or empty parameter takes its default.
-// It returns a 400 VALIDATION_ERROR with one message per invalid parameter.
+// It returns a 400 VALIDATION_FAILED with one message per invalid parameter.
 func FromQuery(q url.Values, opts ...Option) (Params, error) {
 	o := newOptions(opts)
 	var p Params

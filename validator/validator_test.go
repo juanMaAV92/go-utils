@@ -83,7 +83,7 @@ func TestValidate_Required(t *testing.T) {
 	v := New()
 	err := v.Validate(userRequest{Username: "alice", Age: 25})
 	assertContains(t, errMessages(t, err), "email is required")
-	assertHTTPCode(t, err, 422)
+	assertHTTPCode(t, err, 400)
 }
 
 func TestValidate_Email(t *testing.T) {
@@ -226,7 +226,7 @@ func TestBindAndValidate_ValidationError(t *testing.T) {
 	v := New()
 	req := userRequest{Email: "bad", Username: "ab", Age: 5}
 	err := v.BindAndValidate(&mockBinder{}, &req)
-	assertHTTPCode(t, err, 422)
+	assertHTTPCode(t, err, 400)
 }
 
 func TestBindAndValidate_KeepsBindCause(t *testing.T) {

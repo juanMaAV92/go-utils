@@ -19,5 +19,5 @@ func Example() {
 	if e, ok := errors.AsType[*apperrors.ErrorResponse](err); ok {
 		fmt.Println(e.Code, e.Messages)
 	}
-	// Output: VALIDATION_ERROR [email is required username must be at least 3 characters]
+	// Output: VALIDATION_FAILED [email is required username must be at least 3 characters]
 }

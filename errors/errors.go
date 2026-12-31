@@ -12,7 +12,10 @@ import (
 type ErrorResponse struct {
 	Code     string   `json:"code"`
 	Messages []string `json:"messages,omitempty"`
-	HttpCode int      `json:"-"`
+	// Details has data for the client to act on, such as the current version after a
+	// conflict. It is public: never put there what another service answered.
+	Details  map[string]any `json:"details,omitempty"`
+	HttpCode int            `json:"-"`
 	cause    error
 }
 
@@ -67,6 +70,13 @@ func (e *ErrorResponse) WithMessage(msg string) *ErrorResponse {
 func (e *ErrorResponse) WithMessages(msgs []string) *ErrorResponse {
 	c := *e
 	c.Messages = msgs
+	return &c
+}
+
+// WithDetails returns a copy of e with Details replaced.
+func (e *ErrorResponse) WithDetails(details map[string]any) *ErrorResponse {
+	c := *e
+	c.Details = details
 	return &c
 }
 

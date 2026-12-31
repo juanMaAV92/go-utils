@@ -62,7 +62,7 @@ El texto de un error nunca incluye el cuerpo de la respuesta ni la URL, que pued
 | `WithServiceName(s)` | `upstream` | |
 | `WithUserAgent(s)` | `go-http-client/1.0` | |
 | `WithDefaultHeaders(m)` | — | |
-| `WithLogging(true)` | no | Una línea por petición, sin cuerpos |
+| `WithLogging(true)` | no | Una línea `http.client` por petición, sin cuerpos |
 | `WithBodyLogging(true)` | no | Agrega a esa línea los primeros 4 KB de cada cuerpo |
 | `WithSensitiveKeys(...)` | — | Oculta más nombres, además de los de `redact` |
 | `WithMaxResponseBytes(n)` | 64 MiB | |

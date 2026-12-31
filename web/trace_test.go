@@ -41,7 +41,10 @@ func TestTrace(t *testing.T) {
 	m.Handle("GET /panic", panics("boom"))
 
 	const parent = "4bf92f3577b34da6a3ce929d0e0e4736"
-	serve(m, "GET", "/users/7?token=abc", "", "traceparent", "00-"+parent+"-00f067aa0ba902b7-01")
+	w := serve(m, "GET", "/users/7?token=abc", "", "traceparent", "00-"+parent+"-00f067aa0ba902b7-01")
+	if got := w.Header().Get("X-Trace-Id"); got != parent {
+		t.Errorf("X-Trace-Id: got %q", got)
+	}
 	serve(m, "GET", "/nothing", "")
 	serve(m, "GET", "/fail", "")
 	serve(m, "GET", "/panic", "")

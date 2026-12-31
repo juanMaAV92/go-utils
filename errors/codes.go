@@ -17,6 +17,6 @@ const (
 	StatusServiceUnavailableCode    = "SERVICE_UNAVAILABLE"
 	StatusGatewayTimeoutCode        = "GATEWAY_TIMEOUT"
 
-	ValidationErrorCode = "VALIDATION_ERROR"
-	InvalidRequestCode  = "INVALID_REQUEST"
+	ValidationErrorCode = "VALIDATION_FAILED"    // 400: it was read, but some fields are not valid
+	InvalidRequestCode  = "INVALID_REQUEST_BODY" // 400: it could not be read
 )

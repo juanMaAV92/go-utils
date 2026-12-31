@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -92,8 +93,8 @@ func TestError_Level(t *testing.T) {
 	log.Error(context.Background(), "db.query", "connection failed", "err", "timeout")
 
 	m := parseLog(t, &buf)
-	if m["level"] != "ERROR" {
-		t.Errorf("level = %v, want \"ERROR\"", m["level"])
+	if m["level"] != "error" {
+		t.Errorf("level = %v, want \"error\"", m["level"])
 	}
 	if m["err"] != "timeout" {
 		t.Errorf("err field = %v, want \"timeout\"", m["err"])
@@ -140,5 +141,30 @@ func TestTraceInjectionSurvivesWith(t *testing.T) {
 	}
 	if !strings.Contains(out, span.SpanContext().TraceID().String()) {
 		t.Errorf("actual trace id not in output: %s", out)
+	}
+}
+
+// The services of the other languages write these fields the same way.
+func TestSharedContract(t *testing.T) {
+	t.Setenv("HOSTNAME", "host-1")
+	var buf bytes.Buffer
+	log := newLogger(&buf, "test", "production", WithLevel(DebugLevel))
+	log.exit = func(int) {}
+	for want, write := range map[string]func(context.Context, string, string, ...any){
+		"fatal": log.Fatal, "error": log.Error, "warn": log.Warning, "info": log.Info, "debug": log.Debug,
+	} {
+		buf.Reset()
+		write(context.Background(), "s", "m", "level", "own", "time", "own")
+		m := map[string]any{}
+		line := buf.String()
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(line, `"level":"`+want+`"`) || m["instance"] != "host-1" {
+			t.Errorf("want level %s: %s", want, line)
+		}
+		if !regexp.MustCompile(`^\{"time":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`).MatchString(line) {
+			t.Errorf("time must be UTC with milliseconds: %s", line)
+		}
 	}
 }

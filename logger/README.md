@@ -12,10 +12,11 @@ log.Error(ctx, "payment.charge", "charge failed", "amount", 100, "error", err)
 
 ```json
 {
-  "time": "2026-12-31T10:30:00Z",
-  "level": "INFO",
+  "time": "2026-12-31T10:30:00.123Z",
+  "level": "info",
   "message": "order created",
   "service": "order-service",
+  "instance": "7f3a2c1b9d0e",
   "step": "order.create",
   "order_id": "ord_123",
   "user_id": "usr_456",
@@ -24,6 +25,8 @@ log.Error(ctx, "payment.charge", "charge failed", "amount", 100, "error", err)
 }
 ```
 
+- `time` va en UTC con milisegundos y `level` es `fatal`, `error`, `warn`, `info` o `debug`. Son los mismos nombres que usa [`kotlin-utils`](https://juanmaav92.github.io/kotlin-utils): una búsqueda por `trace_id` encuentra las líneas de los dos.
+- `instance` distingue las copias del servicio: es `HOSTNAME` o el nombre del equipo.
 - `step` identifica la operación: `entidad.acción`.
 - Los argumentos van en pares `"llave", valor`; también acepta `slog.Attr`. Uno sin llave sale como `!BADKEY`.
 - Los campos quedan **planos**, en la raíz del JSON, para filtrarlos sin rutas.
@@ -54,4 +57,4 @@ log := logger.New("order-service", "production", logger.WithSensitiveKeys("email
 | `WithLevel(nivel)`: `FatalLevel`, `ErrorLevel`, `WarningLevel`, `InfoLevel`, `DebugLevel` | `InfoLevel` |
 | `WithSensitiveKeys(nombres...)` | solo `redact.DefaultKeys()` |
 
-No uses como campo propio `time`, `level`, `message`, `service`, `step`, `trace_id` ni `span_id`.
+No uses como campo propio `time`, `level`, `message`, `service`, `instance`, `step`, `trace_id` ni `span_id`.

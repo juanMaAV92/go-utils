@@ -9,5 +9,5 @@ import (
 func Example() {
 	log := logger.New("orders", "production", logger.WithSensitiveKeys("email"))
 	log.Info(context.Background(), "order.create", "order created", "order_id", "ord_123", "email", "ana@example.com")
-	// {"time":"…","level":"INFO","message":"order created","service":"orders","step":"order.create","order_id":"ord_123","email":"[FILTERED]"}
+	// {"time":"…","level":"info","message":"order created","service":"orders","step":"order.create","order_id":"ord_123","email":"[FILTERED]"}
 }

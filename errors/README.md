@@ -25,6 +25,15 @@ if err != nil {
 
 La causa aparece en `Error()`, para el log, y se puede buscar con `errors.Is` y `errors.As`. **Nunca sale en el JSON**, así que el cliente no la ve.
 
+## Datos para el cliente
+
+```go
+return apperrors.New(409, "USER_VERSION_CONFLICT", []string{"changed by someone else"}).
+	WithDetails(map[string]any{"current_version": 3})
+```
+
+`details` solo sale en el JSON si tiene algo. Es público: no pongas ahí lo que respondió otro servicio.
+
 No pongas `err.Error()` como mensaje: los mensajes sí llegan al cliente.
 
 ## Constructores
@@ -47,7 +56,7 @@ No pongas `err.Error()` como mensaje: los mensajes sí llegan al cliente.
 | `ErrServiceUnavailable` | 503 | `SERVICE_UNAVAILABLE` |
 | `ErrGatewayTimeout` | 504 | `GATEWAY_TIMEOUT` |
 
-Cada llamada devuelve un error nuevo. `WithMessage`, `WithMessages` y `WithCause` devuelven una copia y no cambian el original.
+Cada llamada devuelve un error nuevo. `WithMessage`, `WithMessages`, `WithDetails` y `WithCause` devuelven una copia y no cambian el original.
 
 `FromStatus(estado)` devuelve el error predefinido de un estado HTTP.
 

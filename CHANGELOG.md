@@ -18,7 +18,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 - **redact** (nuevo) — oculta credenciales en textos, structs y cuerpos JSON. El `logger` lo aplica a cada línea.
 - **retry**, **saga** y **pagination** (nuevos) — reintentos con espera creciente, pasos con compensación y paginación por página o por cursor.
 - **env** — `Load[T]` llena un struct desde las variables de entorno y reporta todos los errores juntos.
-- **errors** — `WithCause` conserva el error original para los logs sin mostrarlo al cliente.
+- **errors** — cuerpo `code`, `messages` y `details` opcional. `WithCause` conserva el error original para los logs sin mostrarlo al cliente.
 - **telemetry** — el muestreo siempre respeta la decisión del servicio que llama.
 - **pointers** — se retiró `Pointer`: Go 1.26 permite `new(valor)`.
 
@@ -41,6 +41,10 @@ Cada paquete tiene su propia tabla con el detalle. En negrita, lo que puede camb
 | `storage/s3` | `s3`: ver la [tabla](s3/README.md#pasar-de-storages3) |
 | `security/jwt` | `jwt`: ver la [tabla](jwt/README.md#pasar-de-securityjwt) |
 | `env.GetEnv` hacía `panic` si faltaba la variable | Devuelve `""`. **Compila igual**: cambia a `MustGetEnv` o `Load`. Ver la [tabla](env/README.md#cambios-desde-la-v2) |
+| Campo inválido: 422 `VALIDATION_ERROR` | **400 `VALIDATION_FAILED`** |
+| Cuerpo ilegible: `INVALID_REQUEST` | **`INVALID_REQUEST_BODY`** |
+| Logs con `level` `INFO` y hora local | **`info`, `warn`, `error`, `fatal`, `debug`; hora UTC con milisegundos, y campo `instance`**. Revisa tus alertas |
+| `httpclient`: `httpclient.request`, `status_code`, `response_time`, `downstream_service` | **`http.client`, `status`, `duration_ms`, `client`** |
 | `pointers.Pointer(v)` | `new(v)` |
 | `httpclient.Response.Headers["X"]` | `Headers.Get("X")`: es un `http.Header` |
 | `httpclient.WithRetryCount` reintentaba todo | `POST` y `PATCH` necesitan `WithRetrySafe()` |

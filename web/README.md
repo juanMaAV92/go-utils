@@ -37,7 +37,7 @@ Hay un servicio completo en [`example_test.go`](example_test.go).
 ## Leer la petición
 
 ```go
-in, err := web.Bind[NewUser](r) // JSON y validación: 400, 413, 415 o 422
+in, err := web.Bind[NewUser](r) // JSON y validación: 400, 413 o 415
 id, err := web.PathUUID(r, "id")
 
 q := web.Query(r)
@@ -55,10 +55,10 @@ Orden recomendado, del más externo al más interno:
 
 | Middleware | Hace |
 |---|---|
-| `Trace()` | Abre un span con el nombre de la ruta y continúa la traza de quien llama |
+| `Trace()` | Abre un span con el nombre de la ruta y continúa la traza de quien llama. Devuelve su id en `X-Trace-Id` |
 | `RequestID()` | Conserva o crea `X-Request-ID` |
 | `RealIP(proxies)` | Busca la IP del cliente detrás de los proxies declarados |
-| `AccessLog(log)` | Una línea por petición, con la query sin credenciales |
+| `AccessLog(log)` | Una línea `http.server` por petición, con la query sin credenciales |
 | `Recover(log)` | Convierte un `panic` en 500 |
 | `SecurityHeaders(cfg)` | `nosniff`, `X-Frame-Options`, CSP y, si se pide, HSTS |
 | `CORS(cfg)` | Permite llamadas desde otras páginas |

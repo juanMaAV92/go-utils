@@ -35,7 +35,7 @@ func NoContent(w http.ResponseWriter) error {
 }
 
 // Bind decodes the JSON body and validates it with the validator package. Its
-// errors are ready to be returned by a Handler: 400, 413, 415 or 422. They name
+// errors are ready to be returned by a Handler: 400, 413 or 415. They name
 // the field and never show its value.
 func Bind[T any](r *http.Request) (T, error) {
 	var out, zero T

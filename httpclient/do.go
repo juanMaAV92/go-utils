@@ -328,18 +328,16 @@ func (c *client) logCall(ctx context.Context, req *call, cfg *requestConfig, res
 	if !enabled || c.log == nil {
 		return
 	}
-	status := 0
-	if resp != nil {
-		status = resp.StatusCode
-	}
 	fields := []any{
 		"method", req.method,
 		"url", req.shownURL,
-		"downstream_service", c.config.serviceName,
-		"status_code", status,
-		"response_time", took.String(),
+		"client", c.config.serviceName,
+		"duration_ms", float64(took.Microseconds()) / 1000,
 		"success", err == nil,
 		"attempts", req.attempts,
+	}
+	if resp != nil {
+		fields = append(fields, "status", resp.StatusCode)
 	}
 	if bodies && len(req.body) > 0 {
 		fields = append(fields, "request_body", c.shownBody(req.body))
@@ -348,7 +346,7 @@ func (c *client) logCall(ctx context.Context, req *call, cfg *requestConfig, res
 		fields = append(fields, "response_body", c.shownBody(resp.Body))
 	}
 	if err == nil {
-		c.log.Info(ctx, "httpclient.request", "request completed", fields...)
+		c.log.Info(ctx, "http.client", "request completed", fields...)
 		return
 	}
 	write := logger.Logger.Error
@@ -356,7 +354,7 @@ func (c *client) logCall(ctx context.Context, req *call, cfg *requestConfig, res
 	if answered || errors.Is(ctx.Err(), context.Canceled) {
 		write = logger.Logger.Warning
 	}
-	write(c.log, ctx, "httpclient.request", "request failed", append(fields, "error", err.Error())...)
+	write(c.log, ctx, "http.client", "request failed", append(fields, "error", err.Error())...)
 }
 
 // shownBody hides the credentials before it cuts: a broken JSON cannot be read.

@@ -67,7 +67,7 @@ func ToErrorResponse(err error, statuses ...int) error {
 	}
 	var theirs errors.ErrorResponse
 	if json.Unmarshal(status.Body, &theirs) == nil && theirs.Code != "" {
-		return errors.New(status.StatusCode, theirs.Code, theirs.Messages).WithCause(err)
+		return errors.New(status.StatusCode, theirs.Code, theirs.Messages).WithDetails(theirs.Details).WithCause(err)
 	}
 	return errors.FromStatus(status.StatusCode).WithCause(err)
 }

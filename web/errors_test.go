@@ -58,7 +58,7 @@ func TestWriteError_LogsCause(t *testing.T) {
 		t.Fatalf("got %+v", lines)
 	}
 	f := lines[0].Fields
-	if !strings.Contains(fmt.Sprint(f["error"]), "dial db: refused") || f["path"] != "/x" || f["route"] != "GET /" || f["status"] != 500 {
+	if !strings.Contains(fmt.Sprint(f["error"]), "dial db: refused") || f["path"] != "/x" || f["route"] != "/" || f["status"] != 500 {
 		t.Errorf("got %+v", f)
 	}
 	if strings.Contains(log.Text(), "abc") {

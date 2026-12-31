@@ -1,11 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -127,8 +129,9 @@ func (a *accessLog) write(log logger.Logger, r *http.Request, took time.Duration
 	if status < 500 && slices.Contains(a.skip, r.URL.Path) {
 		return
 	}
+	route := cmp.Or(s.path(), "unmatched")
 	args := []any{
-		"method", r.Method, "route", s.route, "path", a.redactor.URL(r.URL.Path), "status", status,
+		"method", r.Method, "route", route, "path", a.redactor.URL(r.URL.Path), "status", status,
 		"bytes", s.w.bytes, "duration_ms", float64(took.Microseconds()) / 1000, "client_ip", ClientIP(r).String(),
 	}
 	if r.URL.RawQuery != "" {
@@ -140,7 +143,12 @@ func (a *accessLog) write(log logger.Logger, r *http.Request, took time.Duration
 	if ua := r.UserAgent(); ua != "" {
 		args = append(args, "user_agent", ua)
 	}
-	log.Info(r.Context(), "web.access", "request", args...)
+	log.Info(r.Context(), "http.server", fmt.Sprintf("%s %s %d", r.Method, route, status), args...)
+}
+
+// path returns the route without its method, such as "/users/{id}", or "".
+func (s *state) path() string {
+	return s.route[max(strings.IndexByte(s.route, '/'), 0):]
 }
 
 // finalStatus returns the status of the request once its handler has ended, or has

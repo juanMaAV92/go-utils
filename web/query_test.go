@@ -104,7 +104,7 @@ func TestPathUUID(t *testing.T) {
 	if w := serve(m, "GET", "/users/"+idA, ""); w.Body.String() != `"`+idA+`"` {
 		t.Errorf("got %s", w.Body)
 	}
-	body := wantError(t, serve(m, "GET", "/users/7", ""), 400, "VALIDATION_ERROR")
+	body := wantError(t, serve(m, "GET", "/users/7", ""), 400, "VALIDATION_FAILED")
 	if len(body.Messages) != 1 || body.Messages[0] != "id must be a valid UUID" {
 		t.Errorf("got %q", body.Messages)
 	}
