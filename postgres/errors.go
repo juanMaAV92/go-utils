@@ -109,6 +109,9 @@ func translate(ctx context.Context, err error) error {
 	case errors.Is(err, ErrBusy), errors.Is(err, ErrTxEnded):
 		return err
 	}
+	if own, ok := errors.AsType[plainError](err); ok {
+		return own
+	}
 	return &hiddenError{text: "postgres: " + describe(err), cause: err}
 }
 
