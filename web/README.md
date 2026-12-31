@@ -59,7 +59,7 @@ Orden recomendado, del más externo al más interno:
 | `Trace()` | Abre un span con el nombre de la ruta y continúa la traza de quien llama. Devuelve su id en `X-Trace-Id` |
 | `RequestID()` | Conserva o crea `X-Request-ID` |
 | `RealIP(proxies)` | Busca la IP del cliente detrás de los proxies declarados |
-| `AccessLog(log)` | Una línea `http.server` por petición, con la query sin credenciales |
+| `AccessLog(log)` | Una línea `http.server` por petición, con la query sin credenciales: `error` si es un 5xx, `warn` si es 503 o 504 |
 | `Recover(log)` | Convierte un `panic` en 500 |
 | `SecurityHeaders(cfg)` | `nosniff`, `X-Frame-Options`, CSP y, si se pide, HSTS |
 | `CORS(cfg)` | Permite llamadas desde otras páginas |

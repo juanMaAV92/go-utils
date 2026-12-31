@@ -1,6 +1,6 @@
 # Cambios
 
-## 0.8.0 (sin publicar)
+## 0.8.0
 
 Rediseño completo: menos dependencias, SQL explícito, `net/http` en lugar de un framework y errores que se pueden distinguir. Cada paquete trae solo lo que necesita: importar `env` o `logger` no agrega AWS, Postgres ni Redis a tu binario.
 

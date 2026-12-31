@@ -11,7 +11,7 @@ Librería de utilidades en Go para construir microservicios en AWS. Módulo úni
 
 > Documentación interactiva: **https://juanmaav92.github.io/go-utils**
 >
-> Ejemplo real: [go-blueprint](https://github.com/juanMaAV92/go-echo-blueprint) — plantilla de microservicio sobre `net/http` con PostgreSQL, migraciones, eventos con outbox, saga, trazas y cierre ordenado.
+> Ejemplo real: [go-blueprint](https://github.com/juanMaAV92/go-blueprint) — plantilla de microservicio sobre `net/http` con PostgreSQL, migraciones, eventos con outbox, saga, trazas y cierre ordenado.
 
 ```bash
 go get github.com/juanMaAV92/go-utils
@@ -25,11 +25,11 @@ Requiere Go 1.26+.
 
 ---
 
-## v0.8 (en desarrollo)
-
-> La 0.8 todavía no tiene tag: `go get` instala la última versión publicada, no lo que describe esta rama. Para probarla: `go get github.com/juanMaAV92/go-utils@main`. La API puede cambiar hasta que salga.
+## v0.8
 
 Rediseño completo sobre `net/http` y pgx, sin framework ni ORM. El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-utils/v2`.
+
+Las versiones `v1` y `v2` están retiradas y no reciben cambios. Mientras sea `v0`, una versión menor puede cambiar la API.
 
 Qué trae y cómo pasar de la 2.0.1: [CHANGELOG.md](CHANGELOG.md).
 
