@@ -57,19 +57,57 @@ func New(serviceName, environment string, opts ...Option) Logger {
 func newLogger(w io.Writer, serviceName, environment string, opts ...Option) *logger {
 	cfg := applyOptions(opts...)
 	return &logger{
-		sl:       slog.New(buildHandlerTo(w, cfg.level, environment)).With("service", serviceName),
+		sl:       slog.New(buildHandlerTo(w, cfg.level, environment)).With("service", serviceName, "instance", instance()),
 		redactor: redact.New(cfg.sensitiveKeys...),
 		exit:     os.Exit,
 	}
+}
+
+// timeFormat is UTC with milliseconds. It, the levels and the names of the fields are
+// shared with the services of other languages, so that one search finds all of them.
+const timeFormat = "2006-01-02T15:04:05.000Z"
+
+func levelName(l slog.Level) string {
+	switch {
+	case l > slog.LevelError:
+		return "fatal"
+	case l >= slog.LevelError:
+		return "error"
+	case l >= slog.LevelWarn:
+		return "warn"
+	case l >= slog.LevelInfo:
+		return "info"
+	}
+	return "debug"
+}
+
+// instance tells apart the copies of a service. Containers set HOSTNAME.
+func instance() string {
+	if name := os.Getenv("HOSTNAME"); name != "" {
+		return name
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return "unknown"
+	}
+	return name
 }
 
 func buildHandlerTo(w io.Writer, level slog.Level, environment string) slog.Handler {
 	hopts := &slog.HandlerOptions{
 		Level: level,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			// Rename "msg" → "message" for consistency across backends
-			if a.Key == slog.MessageKey {
+			switch a.Key {
+			case slog.MessageKey:
 				a.Key = "message"
+			case slog.LevelKey:
+				if l, ok := a.Value.Any().(slog.Level); ok {
+					a.Value = slog.StringValue(levelName(l))
+				}
+			case slog.TimeKey:
+				if a.Value.Kind() == slog.KindTime {
+					a.Value = slog.StringValue(a.Value.Time().UTC().Format(timeFormat))
+				}
 			}
 			return a
 		},

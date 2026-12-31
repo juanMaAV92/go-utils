@@ -11,13 +11,13 @@ err := v.BindAndValidate(c, &req) // c: cualquier tipo con Bind(any) error
 
 | Resultado | HTTP | `code` |
 |---|---|---|
-| Campos inválidos: los informa todos, con su nombre en JSON | 422 | `VALIDATION_ERROR` |
-| No se pudo leer el cuerpo; el error original queda como causa | 400 | `INVALID_REQUEST` |
+| Campos inválidos: los informa todos, con su nombre en JSON | 400 | `VALIDATION_FAILED` |
+| No se pudo leer el cuerpo; el error original queda como causa | 400 | `INVALID_REQUEST_BODY` |
 | El dato no se puede validar (puntero nulo, no es un struct); el error original queda como causa | 500 | `INTERNAL_ERROR` |
 
 ```json
 {
-  "code": "VALIDATION_ERROR",
+  "code": "VALIDATION_FAILED",
   "messages": ["email is required", "username must be at least 3 characters"]
 }
 ```

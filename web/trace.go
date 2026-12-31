@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -13,7 +12,8 @@ import (
 
 // Trace opens a server span per request and continues the trace of the caller. The
 // span is named after the route, such as "GET /users/{id}". The query is left out.
-// The service name comes from the telemetry package.
+// The service name comes from the telemetry package. X-Trace-Id in the response has the
+// id of the trace, to look for it in the logs.
 func Trace() Middleware {
 	tracer := otel.Tracer("github.com/juanMaAV92/go-utils/web")
 	return func(next http.Handler) http.Handler {
@@ -26,6 +26,9 @@ func Trace() Middleware {
 				semconv.ServerAddress(r.Host),
 				semconv.UserAgentOriginal(r.UserAgent()),
 			))
+			if sc := span.SpanContext(); sc.IsValid() {
+				w.Header().Set("X-Trace-Id", sc.TraceID().String())
+			}
 			returned := false
 			defer func() {
 				s := stateOf(ctx)
@@ -34,8 +37,7 @@ func Trace() Middleware {
 				if ip := ClientIP(r); ip.IsValid() {
 					span.SetAttributes(semconv.ClientAddress(ip.String()))
 				}
-				if s.route != "" {
-					route := s.route[strings.IndexByte(s.route, '/'):]
+				if route := s.path(); route != "" {
 					span.SetName(r.Method + " " + route)
 					span.SetAttributes(semconv.HTTPRoute(route))
 				}

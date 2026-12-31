@@ -50,7 +50,7 @@ func EncodeCursor[K any](key K) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// DecodeCursor is the inverse of EncodeCursor. It returns a 400 VALIDATION_ERROR
+// DecodeCursor is the inverse of EncodeCursor. It returns a 400 VALIDATION_FAILED
 // if the cursor is not valid.
 func DecodeCursor[K any](cursor string) (K, error) {
 	var key, zero K

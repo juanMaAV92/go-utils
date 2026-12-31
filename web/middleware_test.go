@@ -2,6 +2,7 @@ package web
 
 import (
 	stderrors "errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -114,7 +115,7 @@ func TestAccessLog_Fields(t *testing.T) {
 	w := serve(m, "GET", "/users/7", "", "User-Agent", "test")
 	f := log.Entries()[0].Fields
 	want := map[string]any{
-		"method": "GET", "route": "GET /users/{id}", "path": "/users/7", "status": 200, "bytes": int64(w.Body.Len()),
+		"method": "GET", "route": "/users/{id}", "path": "/users/7", "status": 200, "bytes": int64(w.Body.Len()),
 		"client_ip": "192.0.2.1", "request_id": w.Header().Get("X-Request-ID"), "user_agent": "test",
 	}
 	for k, v := range want {
@@ -132,6 +133,10 @@ func TestAccessLog_Fields(t *testing.T) {
 		lines := log.Entries(logger.InfoLevel)
 		if len(lines) != 1 || lines[0].Fields["status"] != status {
 			t.Errorf("%s: got %s", path, log.Text())
+		}
+		route := map[int]string{404: "unmatched", 500: "/panic"}[status]
+		if want := fmt.Sprintf("GET %s %d", route, status); lines[0].Step != "http.server" || lines[0].Message != want || lines[0].Fields["route"] != route {
+			t.Errorf("got %+v, want %q", lines[0], want)
 		}
 	}
 }

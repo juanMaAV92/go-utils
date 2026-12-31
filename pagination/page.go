@@ -97,14 +97,15 @@ func newOptions(opts []Option) options {
 }
 
 // FromQuery reads page and limit. A missing or empty parameter takes its default.
-// It returns a 400 VALIDATION_ERROR with one message per invalid parameter.
+// It returns a 400 VALIDATION_FAILED with one message per invalid parameter. The page
+// and the offset have to fit in 32 bits, as in the services in other languages.
 func FromQuery(q url.Values, opts ...Option) (Params, error) {
 	o := newOptions(opts)
 	var p Params
 	var messages []string
-	p.Page, messages = readInt(q, "page", 1, math.MaxInt, messages)
+	p.Page, messages = readInt(q, "page", 1, math.MaxInt32, messages)
 	p.Limit, messages = o.readLimit(q, messages)
-	if len(messages) == 0 && p.Page-1 > math.MaxInt/p.Limit {
+	if len(messages) == 0 && p.Page-1 > math.MaxInt32/p.Limit {
 		messages = append(messages, "page is too large")
 	}
 	if len(messages) > 0 {
@@ -122,7 +123,8 @@ func (o options) readLimit(q url.Values, messages []string) (int, []string) {
 }
 
 func readInt(q url.Values, name string, def, highest int, messages []string) (int, []string) {
-	n, err := strconv.Atoi(cmp.Or(q.Get(name), strconv.Itoa(def)))
+	parsed, err := strconv.ParseInt(cmp.Or(q.Get(name), strconv.Itoa(def)), 10, 32)
+	n := int(parsed)
 	switch {
 	case err != nil:
 		messages = append(messages, name+" must be an integer")

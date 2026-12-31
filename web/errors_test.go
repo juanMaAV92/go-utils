@@ -58,7 +58,7 @@ func TestWriteError_LogsCause(t *testing.T) {
 		t.Fatalf("got %+v", lines)
 	}
 	f := lines[0].Fields
-	if !strings.Contains(fmt.Sprint(f["error"]), "dial db: refused") || f["path"] != "/x" || f["route"] != "GET /" || f["status"] != 500 {
+	if !strings.Contains(fmt.Sprint(f["error"]), "dial db: refused") || f["path"] != "/x" || f["route"] != "/" || f["status"] != 500 {
 		t.Errorf("got %+v", f)
 	}
 	if strings.Contains(log.Text(), "abc") {
@@ -70,6 +70,18 @@ func TestWriteError_LogsCause(t *testing.T) {
 	serve(failWith(log, nil), "GET", "/", "")
 	if n := len(log.Entries()); n != 0 {
 		t.Errorf("a 4xx or no error must not log, got %d lines", n)
+	}
+}
+
+// A 503 or a 504 is expected when there is too much load or another service fails: it must not
+// look like a bug of this one.
+func TestWriteError_Level(t *testing.T) {
+	for status, want := range map[int]logger.Level{500: logger.ErrorLevel, 502: logger.ErrorLevel, 503: logger.WarningLevel, 504: logger.WarningLevel} {
+		log := &logtest.Recorder{}
+		serve(failWith(log, errors.FromStatus(status)), "GET", "/", "")
+		if lines := log.Entries(); len(lines) != 1 || lines[0].Level != want {
+			t.Errorf("%d: got %+v", status, lines)
+		}
 	}
 }
 

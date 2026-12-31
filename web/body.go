@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
 	stderrors "errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/juanMaAV92/go-utils/errors"
 	"github.com/juanMaAV92/go-utils/validator"
@@ -35,7 +37,7 @@ func NoContent(w http.ResponseWriter) error {
 }
 
 // Bind decodes the JSON body and validates it with the validator package. Its
-// errors are ready to be returned by a Handler: 400, 413, 415 or 422. They name
+// errors are ready to be returned by a Handler: 400, 413 or 415. They name
 // the field and never show its value.
 func Bind[T any](r *http.Request) (T, error) {
 	var out, zero T
@@ -49,20 +51,20 @@ func Bind[T any](r *http.Request) (T, error) {
 	if s := stateOf(r.Context()); s == nil || s.limited == nil {
 		body = http.MaxBytesReader(nil, r.Body, DefaultBodyLimit)
 	}
-	dec := json.NewDecoder(body)
-	if err := dec.Decode(&out); err != nil {
+	raw, err := io.ReadAll(body)
+	if err != nil {
 		return zero, bindError(err)
 	}
-	if err := dec.Decode(new(json.RawMessage)); err == nil {
-		return zero, invalidRequest("the body has more than one JSON document")
-	} else if !stderrors.Is(err, io.EOF) {
-		return zero, bindError(err)
-	}
-	v := reflect.ValueOf(&out).Elem()
-	if v.Kind() == reflect.Pointer && v.IsNil() {
+	if text := bytes.TrimSpace(raw); len(text) == 0 || string(text) == "null" {
 		return zero, invalidRequest("the body is required")
 	}
-	if hasRules(v.Type()) {
+	if !utf8.Valid(raw) { // encoding/json would change what is wrong without saying so
+		return zero, invalidRequest("the body is not valid JSON")
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return zero, bindError(err)
+	}
+	if hasRules(reflect.TypeFor[T]()) {
 		if err := validator.New().Validate(out); err != nil {
 			return zero, err
 		}
@@ -91,8 +93,6 @@ func bindError(err error) error {
 	switch {
 	case stderrors.As(err, &tooLarge):
 		return errors.ErrRequestEntityTooLarge().WithCause(err)
-	case stderrors.Is(err, io.EOF):
-		return invalidRequest("the body is required")
 	case stderrors.As(err, &wrongType) && wrongType.Field != "":
 		return invalidRequest(wrongType.Field + " has the wrong type").WithCause(err)
 	case stderrors.As(err, &syntax), stderrors.Is(err, io.ErrUnexpectedEOF):

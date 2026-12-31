@@ -14,7 +14,7 @@ Lee los parámetros de paginación de la URL y arma la respuesta. No depende de 
 ```go
 p, err := pagination.FromQuery(r.URL.Query()) // ?page=2&limit=50
 if err != nil {
-	return err // 400 VALIDATION_ERROR
+	return err // 400 VALIDATION_FAILED
 }
 rows, total, err := users.List(ctx, p.Limit, p.Offset())
 return web.JSON(w, 200, pagination.NewPage(rows, total, p))

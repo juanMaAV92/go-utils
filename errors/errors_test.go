@@ -179,7 +179,7 @@ func TestCodesAreStable(t *testing.T) {
 			t.Errorf("got %+v, want code %s", err, want)
 		}
 	}
-	if ValidationErrorCode != "VALIDATION_ERROR" || InvalidRequestCode != "INVALID_REQUEST" {
+	if ValidationErrorCode != "VALIDATION_FAILED" || InvalidRequestCode != "INVALID_REQUEST_BODY" {
 		t.Errorf("got %s, %s", ValidationErrorCode, InvalidRequestCode)
 	}
 }
@@ -199,6 +199,20 @@ func TestFromStatus(t *testing.T) {
 	} {
 		if got := FromStatus(want.HttpCode); got.Error() != want.Error() {
 			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+}
+
+func TestDetails(t *testing.T) {
+	plain := New(409, "USER_VERSION_CONFLICT", []string{"changed"})
+	detailed := plain.WithDetails(map[string]any{"current_version": 3})
+	for want, e := range map[string]*ErrorResponse{
+		`{"code":"USER_VERSION_CONFLICT","messages":["changed"]}`:                                 plain,
+		`{"code":"USER_VERSION_CONFLICT","messages":["changed"],"details":{"current_version":3}}`: detailed.WithCause(io.EOF),
+	} {
+		got, err := json.Marshal(e)
+		if err != nil || string(got) != want {
+			t.Errorf("got %s, %v, want %s", got, err, want)
 		}
 	}
 }

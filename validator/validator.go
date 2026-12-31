@@ -44,7 +44,7 @@ type Binder interface {
 }
 
 // Validate validates a struct or a slice/array of structs.
-// Returns *errors.ErrorResponse (HTTP 422) listing all failing fields, or HTTP 500
+// Returns *errors.ErrorResponse (HTTP 400) listing all failing fields, or HTTP 500
 // with the cause when data cannot be validated at all (a nil pointer, not a struct).
 func (val *Validator) Validate(data any) error {
 	if data == nil {
@@ -86,7 +86,7 @@ func (val *Validator) formatErrors(err error) error {
 	for _, fe := range ve {
 		messages = append(messages, formatFieldError(fe))
 	}
-	return errors.New(http.StatusUnprocessableEntity, errors.ValidationErrorCode, messages)
+	return errors.New(http.StatusBadRequest, errors.ValidationErrorCode, messages)
 }
 
 func formatFieldError(fe validator.FieldError) string {

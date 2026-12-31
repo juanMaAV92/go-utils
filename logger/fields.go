@@ -1,6 +1,8 @@
 package logger
 
 import (
+	"encoding"
+	"encoding/json"
 	"log/slog"
 	"reflect"
 
@@ -52,11 +54,27 @@ func (l *logger) clean(a slog.Attr) slog.Attr {
 		v := a.Value.Any()
 		if err, ok := v.(error); ok && isNil(err) {
 			a.Value = slog.AnyValue(nil)
+		} else if text, ok := asText(v); ok {
+			a.Value = slog.StringValue(l.redactor.String(text))
 		} else {
 			a.Value = slog.AnyValue(l.redactor.Value(v))
 		}
 	}
 	return a
+}
+
+// asText returns the text of a value that defines one, such as a uuid.UUID. Without this
+// the local format, which is not JSON, would show it with two pairs of quotes.
+func asText(v any) (string, bool) {
+	t, ok := v.(encoding.TextMarshaler)
+	if _, isJSON := v.(json.Marshaler); !ok || isJSON {
+		return "", false
+	}
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return "", false
+	}
+	text, err := t.MarshalText()
+	return string(text), err == nil
 }
 
 func isNil(err error) bool {
