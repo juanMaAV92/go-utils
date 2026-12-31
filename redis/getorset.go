@@ -51,7 +51,7 @@ func GetOrSet[T any](ctx context.Context, s Store, key string, fn func(ctx conte
 		c.warn(ctx, "get_or_set", "what was stored is replaced", err)
 		o.nx = false
 	case errors.Is(err, ErrKeyNotFound):
-	case o.source && ctx.Err() == nil:
+	case o.source && ended(ctx) == nil:
 		c.warn(ctx, "get_or_set", "Redis failed, the answer comes from the source", err)
 		canSave = false
 	default:

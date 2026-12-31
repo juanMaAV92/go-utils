@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +97,39 @@ func TestCache_ContextDeadline(t *testing.T) {
 	}
 	if len(log.Entries(logger.WarningLevel)) != 1 || len(log.Entries(logger.ErrorLevel)) != 0 {
 		t.Errorf("the caller gave up, so it is a warning: %s", log.Text())
+	}
+}
+
+// lateContext is one whose deadline has passed but whose timer has not run yet, as in a
+// busy machine: the socket, which has the same deadline, may expire first.
+type lateContext struct{ context.Context }
+
+func (lateContext) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+func TestCache_SocketExpiresBeforeTheContext(t *testing.T) {
+	timeout := &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+	log := &logtest.Recorder{}
+	c := &Cache{log: log}
+	late := lateContext{t.Context()}
+	if err := c.fail(late, "get", timeout); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	err := c.fail(late, "set", &unknownResult{timeout})
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrMaybeApplied) {
+		t.Errorf("a write: got %v", err)
+	}
+	if len(log.Entries(logger.WarningLevel)) != 2 || len(log.Entries(logger.ErrorLevel)) != 0 {
+		t.Errorf("the caller gave up, so they are warnings: %s", log.Text())
+	}
+
+	// The timeout of the client is a failure of Redis, not of the caller.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	if err := c.fail(ctx, "get", timeout); errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("own timeout: got %v", err)
+	}
+	if len(log.Entries(logger.ErrorLevel)) != 1 {
+		t.Errorf("own timeout: %s", log.Text())
 	}
 }
 

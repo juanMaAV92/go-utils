@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	apierrors "github.com/juanMaAV92/go-utils/errors"
 	goredis "github.com/redis/go-redis/v9"
@@ -47,7 +48,7 @@ func (c *Cache) report(ctx context.Context, operation string, err error) error {
 	if err == nil || c.log == nil || errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrKeyNotSet) {
 		return err
 	}
-	if ctx.Err() != nil {
+	if ended(ctx) != nil {
 		c.log.Warning(ctx, "redis."+operation, err.Error())
 	} else {
 		c.log.Error(ctx, "redis."+operation, err.Error())
@@ -61,19 +62,32 @@ func (c *Cache) warn(ctx context.Context, operation, message string, err error) 
 	}
 }
 
+// ended is ctx.Err(), but it does not wait for the timer of ctx: go-redis gives its
+// deadline to the socket too, which may expire a moment before.
+func ended(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func translate(ctx context.Context, operation string, err error) error {
 	if err == nil {
 		return nil
 	}
 	answer, answered := errors.AsType[goredis.Error](err)
+	gaveUp := ended(ctx)
 	switch {
 	case answered:
 		return &hiddenError{"redis: " + operation + ": " + safeMessage(answer.Error()), []error{err}}
-	case ctx.Err() != nil:
+	case gaveUp != nil:
 		if errors.Is(err, ErrMaybeApplied) {
-			return fmt.Errorf("redis: %s: %w", operation, &unknownResult{ctx.Err()})
+			return fmt.Errorf("redis: %s: %w", operation, &unknownResult{gaveUp})
 		}
-		return fmt.Errorf("redis: %s: %w", operation, ctx.Err())
+		return fmt.Errorf("redis: %s: %w", operation, gaveUp)
 	case errors.Is(err, goredis.ErrPoolTimeout):
 		return fmt.Errorf("%w (%s)", ErrBusy, operation)
 	}
