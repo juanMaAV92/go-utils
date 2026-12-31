@@ -55,7 +55,7 @@ func (t *tracer) end(ctx context.Context, err error) {
 		return
 	}
 	defer s.span.End()
-	if err = translate(ctx, err); err != nil {
+	if err = translate(ctx, "", err); err != nil {
 		text := err.Error()
 		if pgErr, ok := errors.AsType[*Error](err); ok {
 			text = pgErr.Code

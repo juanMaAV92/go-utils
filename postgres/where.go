@@ -45,6 +45,9 @@ func (b *builder) add(f fragment) error {
 		return err
 	}
 	b.WriteString(sql)
+	if strings.Contains(sql, "--") { // a comment would hide what follows
+		b.WriteByte('\n')
+	}
 	b.args = append(b.args, f.args...)
 	return nil
 }
@@ -54,9 +57,6 @@ func (b *builder) condition(f fragment) error {
 	b.WriteByte('(')
 	if err := b.add(f); err != nil {
 		return err
-	}
-	if strings.Contains(f.sql, "--") { // a comment would hide the parenthesis
-		b.WriteByte('\n')
 	}
 	b.WriteByte(')')
 	return nil
@@ -83,6 +83,8 @@ func number(sql string, used int, args []any) (string, error) {
 		case sql[i] == '?':
 			n++
 			b.WriteString("$" + strconv.Itoa(used+n))
+		case sql[i] == '$' && i+1 < len(sql) && sql[i+1] >= '0' && sql[i+1] <= '9' && (i == 0 || !isWord(sql[i-1])):
+			return "", plainError("use ? and not $1 for the arguments of " + shortSQL(sql))
 		default:
 			b.WriteByte(sql[i])
 		}

@@ -372,3 +372,19 @@ func TestTx_BusyConnection(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTx_IgnoredErrorIsTheOneThatMattered(t *testing.T) {
+	db, _ := open(t, items)
+	err := db.Tx(t.Context(), func(ctx context.Context) error {
+		if _, err := One[int](ctx, db, "SELECT id FROM items"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("got %v", err)
+		}
+		_ = add(ctx, db, 1)
+		_ = add(ctx, db, 1)
+		_ = add(ctx, db, 2) // rejected because of the previous one
+		return nil
+	})
+	if !errors.Is(err, ErrDuplicateRecord) || errors.Is(err, ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+}

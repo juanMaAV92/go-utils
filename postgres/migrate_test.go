@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed testdata/migrations/*.sql
@@ -194,7 +194,20 @@ func TestRunMigrations_WaitsForTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runMigrations(t.Context(), cfg, time.Millisecond, "files", source); err != nil {
+	if err := runMigrations(t.Context(), cfg, "files", source, []Option{quickRetry}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRunMigrations_Options(t *testing.T) {
+	cfg := testConfig(t)
+	host := cfg.Host
+	cfg.Host = "not-a-host.invalid"
+	used := WithPoolConfig(func(c *pgxpool.Config) { c.ConnConfig.Host, c.ConnConfig.Fallbacks = host, nil })
+	if err := RunMigrations(t.Context(), cfg, "file://testdata/migrations", used); err != nil {
+		t.Error(err)
+	}
+	if err := RunMigrationsFS(t.Context(), cfg, embedded, "testdata/migrations", used); err != nil {
 		t.Error(err)
 	}
 }

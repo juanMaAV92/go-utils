@@ -123,3 +123,14 @@ func TestWhere_OrPrecedence(t *testing.T) {
 		t.Error("a deleted row was updated")
 	}
 }
+
+func TestUpdate_CommentDoesNotHideTheCondition(t *testing.T) {
+	db := openClients(t)
+	n, err := clients.Update(t.Context(), db, Set{"visits": Expr("visits + ? -- one more", 1)}, Where("id = 1"))
+	if err != nil || n != 1 {
+		t.Errorf("%d rows, %v", n, err)
+	}
+	if c := byID(t, db, 2); c.Visits != 7 || byID(t, db, 1).UpdatedAt.Year() == 2020 {
+		t.Errorf("got %+v", c)
+	}
+}

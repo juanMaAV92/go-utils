@@ -18,7 +18,9 @@ func (e plainError) Error() string { return "postgres: " + string(e) }
 const errSkipped = plainError("a trigger skipped a row that was being inserted")
 
 // Insert adds a row and then fills it with what the database stored, such as a
-// generated id. If it fails, row does not change.
+// generated id. If it fails, row does not change. The row is stored even so in one case,
+// which the error tells: when what the database returned does not fit in T, such as a
+// NULL in a field that is not a pointer.
 func (t *Table[T]) Insert(ctx context.Context, db *DB, row *T) error {
 	v := reflect.ValueOf(row).Elem()
 	omitted := make([]byte, len(t.columns))
@@ -47,7 +49,7 @@ func (t *Table[T]) Insert(ctx context.Context, db *DB, row *T) error {
 			return errSkipped
 		}
 		if err := t.scan(rows, &stored); err != nil {
-			return err
+			return &hiddenError{text: "postgres: the row was inserted, but " + describe(err), cause: err}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {

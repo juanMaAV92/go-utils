@@ -23,7 +23,7 @@ n, err     := postgres.Count(ctx, db, `SELECT count(*) FROM users u JOIN roles r
 
 - `One` devuelve `ErrNotFound` si no hay filas y `ErrTooManyRows` si hay más de una. Si cualquiera sirve, agrega `LIMIT 1`.
 - `Many` sin filas devuelve una lista vacía, que en JSON es `[]`.
-- El tipo es un struct con tags `db`, o un solo valor (`int64`, `string`, `time.Time`, `uuid.UUID`…). Columnas y campos deben coincidir exactamente.
+- El tipo es un struct con tags `db`, o un solo valor (`int64`, `string`, `time.Time`, `uuid.UUID`…). Columnas y campos deben coincidir exactamente, así que escribe las columnas y no `SELECT *`: agregar una a la tabla haría fallar las réplicas que siguen con la versión anterior.
 - Una columna que puede ser `NULL` se lee en un puntero. Una `jsonb` se lee directamente en un struct, un mapa o una lista.
 
 ## Escribir
@@ -59,6 +59,7 @@ n, err := postgres.Exec(ctx, db, `UPDATE ...`, args...)       // cualquier otra 
 - `Set` guarda los valores tal cual, también cero y `nil`. Un cálculo se escribe con `Expr`: `Set{"version": postgres.Expr("version + 1")}`.
 - Sin condición, `Update`, `Delete` y `SoftDelete` devuelven `ErrNoCondition`. Para todas las filas, a propósito: `Where("true")`.
 - En `Where`, `Expr` y `Filter` cada `?` es un argumento, y `??` es el signo de los operadores de `jsonb`. En el resto del SQL se usa `$1`.
+- Si una columna puede quedar en `NULL`, su campo debe ser un puntero. Con un `string`, `Insert` guarda la fila y después falla al leerla; el error lo dice.
 
 ## Transacciones entre repositorios
 
@@ -77,7 +78,7 @@ err := db.Tx(ctx, func(ctx context.Context) error {
 La transacción viaja en el `ctx`: los repositorios la usan sin saberlo. Un error, un `panic` o la cancelación deshacen todo. El servicio solo necesita una interfaz con el método `Tx`, fácil de reemplazar en sus pruebas.
 
 - **`Tx` dentro de `Tx`** es un savepoint: si falla, se deshace solo lo suyo. Sirve para seguir después de un error esperado, como un duplicado.
-- **Un error ignorado** no pasa inadvertido: Postgres anula la transacción desde el primer fallo, y `Tx` devuelve ese error aunque la función devuelva `nil`.
+- **Un error de Postgres ignorado**, como un duplicado, no pasa inadvertido: Postgres anula la transacción desde ese fallo, y `Tx` lo devuelve aunque la función devuelva `nil`. Un error que no viene de Postgres (`ErrNotFound`, un argumento o un `NULL` que no cabe en su campo) no anula nada: devuélvelo si no quieres seguir.
 - **`AfterCommit`** corre solo si se confirmó, con la conexión ya libre. No queda guardado en ninguna parte: si el proceso muere justo después de confirmar, se pierde.
 - **`LockTx(ctx, claves...)`** hace esperar a otra transacción con la misma clave, para lo que aún no tiene una fila que bloquear. Pide todas las claves en una sola llamada.
 - **Opciones:** `Isolation(...)`, `ReadOnly()` y `RetryConflicts(n)`, que repite la función completa si choca con otra transacción.
@@ -94,7 +95,7 @@ filter := postgres.NewFilter().
 	Sort(sort, map[string]string{"name": "name", "date": "created_at"}). // "name" o "-date", del cliente
 	OrderBy("id").
 	Page(params)
-page, err := postgres.Paginate[User](ctx, db, filter, `SELECT * FROM users`)
+page, err := postgres.Paginate[User](ctx, db, filter, `SELECT id, name, email FROM users`)
 ```
 
 - `Sort` solo acepta los nombres del mapa; cualquier otro es un 400. El texto del usuario nunca llega al SQL.
@@ -105,7 +106,7 @@ page, err := postgres.Paginate[User](ctx, db, filter, `SELECT * FROM users`)
 **Relaciones:** una segunda consulta con `= ANY($1)`, y `GroupBy` para repartir las filas.
 
 ```go
-pets, err := postgres.Many[Pet](ctx, db, `SELECT * FROM pets WHERE owner_id = ANY($1)`, ownerIDs)
+pets, err := postgres.Many[Pet](ctx, db, `SELECT id, owner_id, name FROM pets WHERE owner_id = ANY($1)`, ownerIDs)
 byOwner := postgres.GroupBy(pets, func(p Pet) int64 { return p.OwnerID })
 ```
 
@@ -117,13 +118,13 @@ byOwner := postgres.GroupBy(pets, func(p Pet) int64 { return p.OwnerID })
 | `ErrDuplicateRecord` | Restricción única | `Warning` |
 | `ErrConstraintViolation` | `CHECK`, `NOT NULL` o exclusión | `Warning` |
 | `ErrInvalidReference` | Llave foránea | `Warning` |
-| `ErrBusy` | No hubo conexión libre en `ACQUIRE_TIMEOUT`. `web` responde 503 | `Error` |
+| `ErrBusy` | No hubo conexión en `ACQUIRE_TIMEOUT`: todas ocupadas, o el servidor no responde. `web` responde 503 | `Error` |
 | `ErrTxEnded`, `ErrNoTx` | Un `ctx` cuya transacción terminó, o sin transacción | `Error`, si era una consulta |
 | `*postgres.Error` | Todo lo que responde Postgres: `Code`, `Constraint`, `Table`, `Column` | Según el caso |
 
 Se comparan con `errors.Is` y `errors.AsType`. `ErrNotFound` no se convierte solo en un 404: eso lo decide tu servicio.
 
-**Ningún texto lleva datos de la consulta**, ni siquiera cuando Postgres o pgx los incluyen. El original está en la causa (`*pgconn.PgError`): no lo registres. El SQL sí se registra, así que nunca escribas valores dentro de él.
+**Ningún texto lleva datos de la consulta**, ni siquiera cuando Postgres o pgx los incluyen. Si Postgres cita un nombre que no está en tu SQL, o el mensaje es de un `RAISE` propio, solo se muestra el código. El original está en la causa (`*pgconn.PgError`): no lo registres. El SQL sí se registra, así que nunca escribas valores dentro de él.
 
 Las trazas llevan el SQL con sus marcadores. Las consultas que pasan de `SLOW_QUERY` dejan una línea `Warning`.
 
@@ -152,7 +153,7 @@ Archivos y tabla `schema_migrations` de [golang-migrate](https://github.com/gola
 | `CONNECT_TIMEOUT`, `ACQUIRE_TIMEOUT` | 5 s | |
 | `SLOW_QUERY` | 200 ms | 0 lo apaga |
 
-Lo demás se ajusta con `WithPoolConfig`. `db.Pool()` da acceso directo a pgx; no participa en la transacción del `ctx`.
+Lo demás se ajusta con `WithPoolConfig`, que también reciben las migraciones (por ejemplo, para un certificado propio). `db.Pool()` da acceso directo a pgx; no participa en la transacción del `ctx`.
 
 ## Probar
 

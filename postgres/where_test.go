@@ -24,7 +24,7 @@ func TestWhere_Placeholders(t *testing.T) {
 		{"tags ?? ? AND tags ??| ?", 2, "tags ? $3 AND tags ?| $4"},
 		{"name = 'ñ' AND b = ?", 1, "name = 'ñ' AND b = $3"},
 		{"a - 1 = ? / 2", 1, "a - 1 = $3 / 2"},
-		{"a = ?", 0, ""}, {"a = 1", 1, ""}, {"a = $1", 1, ""}, {"a = 'open ?", 1, ""}, {"a = ? /* open", 1, ""},
+		{"a = ?", 0, ""}, {"a = 1", 1, ""}, {"a = $1", 1, ""}, {"a = $1", 0, ""}, {"a = $1 AND b = ?", 1, ""}, {"a = 'open ?", 1, ""}, {"a = ? /* open", 1, ""},
 	} {
 		got, err := number(tt.sql, 2, make([]any, tt.args))
 		if got != tt.want || (err == nil) != (tt.want != "") {

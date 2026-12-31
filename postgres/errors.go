@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,49 +33,78 @@ type Error struct {
 	Table      string
 	Column     string
 
-	kind  error
-	cause *pgconn.PgError
+	message string // of Postgres, if it is known to have no values
+	where   string // the argument that failed, such as $1
+	cause   *pgconn.PgError
 }
 
 func (e *Error) Error() string {
-	text := "postgres: "
-	switch {
-	case e.kind != nil:
-		text += e.kind.Error()
-	case strings.HasPrefix(e.cause.Message, "COPY from stdin failed"): // it repeats an error of pgx
-		return text + "a value of the rows does not fit in its column (" + e.Code + ")"
-	case quotesValues(e.Code):
-		text += "the query failed with code " + e.Code
-		if m := inParameter.FindStringSubmatch(e.cause.Where); m != nil {
-			text += " in the argument " + m[1]
+	if kind := kinds[e.Code]; kind != nil {
+		text := "postgres: " + kind.Error()
+		if name := cmp.Or(e.Constraint, e.Column); name != "" {
+			text += " (" + name + ")"
 		}
 		return text
-	default:
-		return text + e.cause.Message + " (" + e.Code + ")"
 	}
-	if name := cmp.Or(e.Constraint, e.Column); name != "" {
-		text += " (" + name + ")"
+	if e.message != "" {
+		return "postgres: " + e.message + " (" + e.Code + ")"
+	}
+	text := "postgres: the query failed with code " + e.Code
+	if e.where != "" {
+		text += " in the argument " + e.where
 	}
 	return text
 }
 
 // Unwrap gives the matching error of this package, if there is one, and the cause.
 func (e *Error) Unwrap() []error {
-	if e.kind == nil {
-		return []error{e.cause}
+	var out []error
+	if kind := kinds[e.Code]; kind != nil {
+		out = append(out, kind)
 	}
-	return []error{e.kind, e.cause}
+	if e.cause != nil {
+		out = append(out, e.cause)
+	}
+	return out
 }
 
-// quotesValues tells whether the message of a code may have a value. Only classes that
-// speak of the statement or of the server are known not to.
-func quotesValues(code string) bool {
-	if len(code) < 2 {
+func newError(sql string, cause *pgconn.PgError) *Error {
+	e := &Error{
+		Code: cause.Code, Constraint: cause.ConstraintName, Table: cause.TableName, Column: cause.ColumnName,
+		cause: cause,
+	}
+	if m := inParameter.FindStringSubmatch(cause.Where); m != nil {
+		e.where = m[1]
+	}
+	if strings.HasPrefix(cause.Message, "COPY from stdin failed") || cause.Routine == "CopyGetData" {
+		e.message = "a value of the rows does not fit in its column" // theirs repeats the error of pgx
+	} else if !mayQuoteValues(sql, cause) {
+		e.message = cause.Message
+	}
+	return e
+}
+
+// mayQuoteValues tells whether a message may have a value of the query. It trusts only
+// the classes that speak of the statement or of the server. Class 42 also covers names
+// that came as an argument, as in $1::regclass, so each name must be in the SQL.
+func mayQuoteValues(sql string, e *pgconn.PgError) bool {
+	if len(e.Code) < 2 || e.Routine == "exec_stmt_raise" { // a RAISE says what its author wants
 		return true
 	}
-	switch code[:2] {
-	case "08", "0A", "23", "25", "26", "28", "3D", "40", "42", "53", "54", "55", "57", "58":
+	switch e.Code[:2] {
+	case "08", "0A", "23", "25", "26", "28", "3D", "40", "53", "54", "55", "57", "58":
 		return false
+	case "42":
+		sql = strings.ToLower(sql)
+		known := true
+		rest := quotedName.ReplaceAllStringFunc(e.Message, func(name string) string {
+			known = known && strings.Contains(sql, strings.ToLower(strings.Trim(name, `"`)))
+			return ""
+		})
+		for _, c := range rest { // other languages have other quotes
+			known = known && c < utf8.RuneSelf
+		}
+		return !known
 	}
 	return true
 }
@@ -89,8 +119,8 @@ var kinds = map[string]error{
 
 const queryCanceled = "57014"
 
-// translate turns an error of pgx into one of this package without values.
-func translate(ctx context.Context, err error) error {
+// translate turns an error of pgx about sql into one of this package without values.
+func translate(ctx context.Context, sql string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -100,10 +130,7 @@ func translate(ctx context.Context, err error) error {
 	}
 	switch {
 	case answered:
-		return &Error{
-			Code: pgErr.Code, Constraint: pgErr.ConstraintName, Table: pgErr.TableName, Column: pgErr.ColumnName,
-			kind: kinds[pgErr.Code], cause: pgErr,
-		}
+		return newError(sql, pgErr)
 	case errors.Is(err, pgx.ErrNoRows):
 		return ErrNotFound
 	case errors.Is(err, pgx.ErrTooManyRows):
@@ -112,6 +139,9 @@ func translate(ctx context.Context, err error) error {
 		return err
 	}
 	if own, ok := errors.AsType[plainError](err); ok {
+		return own
+	}
+	if own, ok := errors.AsType[*hiddenError](err); ok {
 		return own
 	}
 	return &hiddenError{text: "postgres: " + describe(err), cause: err}
@@ -128,6 +158,8 @@ func (e *hiddenError) Error() string { return e.text }
 func (e *hiddenError) Unwrap() error { return e.cause }
 
 var (
+	quotedName  = regexp.MustCompile(`"[^"]*"`)
+	columnCount = regexp.MustCompile(`^number of field descriptions must equal number of destinations, got (\d+) and (\d+)$`)
 	inParameter = regexp.MustCompile(`parameter (\$\d+)`)
 	badArgument = regexp.MustCompile(`^failed to encode args\[(\d+)\]`)
 	safeText    = regexp.MustCompile(`^(expected \d+ arguments, got \d+$|mismatched param and argument count$|cannot find field |struct doesn't have corresponding row field )`)
@@ -138,6 +170,15 @@ func describe(err error) string {
 	if m := badArgument.FindStringSubmatch(text); m != nil {
 		i, _ := strconv.Atoi(m[1])
 		return fmt.Sprintf("the argument $%d does not fit its type in the query", i+1)
+	}
+	if m := columnCount.FindStringSubmatch(text); m != nil {
+		return fmt.Sprintf("the query returns %s columns, not %s", m[1], m[2])
+	}
+	if text == "closed pool" {
+		return "the DB is already closed"
+	}
+	if strings.HasSuffix(text, "conn closed") {
+		return "the connection was lost, maybe because an earlier query was cancelled"
 	}
 	if strings.HasSuffix(text, "conn busy") {
 		return "a transaction was used from several goroutines at once, or while reading the rows of another query"
@@ -168,7 +209,7 @@ func (db *DB) logFailure(ctx context.Context, sql string, err error) {
 	if pgErr != nil {
 		args = append(args, "code", pgErr.Code)
 	}
-	if errors.Is(err, context.Canceled) || pgErr != nil && pgErr.kind != nil {
+	if errors.Is(err, context.Canceled) || pgErr != nil && kinds[pgErr.Code] != nil {
 		db.log.Warning(ctx, "postgres.query", "query failed", args...)
 		return
 	}

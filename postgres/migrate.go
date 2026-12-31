@@ -29,26 +29,28 @@ const migrationsLock = 7_302_118_224_451
 // Several processes can call it at once: one migrates and the others wait. If ctx is
 // cancelled, it ends the migration that is running and stops there.
 //
+// Of the options, only the ConnConfig matters here, such as a certificate.
+//
 // A migration that fails leaves its version marked as dirty, and nothing else runs until
 // someone checks the database and corrects that row.
-func RunMigrations(ctx context.Context, cfg Config, folder string) error {
+func RunMigrations(ctx context.Context, cfg Config, folder string, opts ...Option) error {
 	files, err := source.Open(folder)
 	if err != nil {
 		return fmt.Errorf("postgres: migrations: %w", err)
 	}
-	return runMigrations(ctx, cfg, time.Second, folder, files)
+	return runMigrations(ctx, cfg, folder, files, opts)
 }
 
 // RunMigrationsFS is RunMigrations for a folder of fsys, such as an embed.FS.
-func RunMigrationsFS(ctx context.Context, cfg Config, fsys fs.FS, folder string) error {
+func RunMigrationsFS(ctx context.Context, cfg Config, fsys fs.FS, folder string, opts ...Option) error {
 	files, err := iofs.New(fsys, folder)
 	if err != nil {
 		return fmt.Errorf("postgres: migrations: %w", err)
 	}
-	return runMigrations(ctx, cfg, time.Second, folder, files)
+	return runMigrations(ctx, cfg, folder, files, opts)
 }
 
-func runMigrations(ctx context.Context, cfg Config, retryDelay time.Duration, folder string, files source.Driver) (err error) {
+func runMigrations(ctx context.Context, cfg Config, folder string, files source.Driver, opts []Option) (err error) {
 	defer func() { _ = files.Close() }()
 	cfg = cfg.withDefaults()
 	if err := cfg.validate(); err != nil {
@@ -58,8 +60,15 @@ func runMigrations(ctx context.Context, cfg Config, retryDelay time.Duration, fo
 	if err != nil {
 		return err
 	}
+	o := options{retryDelay: time.Second}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	for _, fn := range o.pool {
+		fn(poolConfig)
+	}
 	var turn *pgx.Conn
-	err = connect(ctx, retryDelay, func(ctx context.Context) (err error) {
+	err = connect(ctx, o.retryDelay, func(ctx context.Context) (err error) {
 		turn, err = pgx.ConnectConfig(ctx, poolConfig.ConnConfig)
 		return err
 	})
@@ -72,7 +81,7 @@ func runMigrations(ctx context.Context, cfg Config, retryDelay time.Duration, fo
 		_ = turn.Close(end)
 	}()
 	if _, err := turn.Exec(ctx, "SELECT pg_advisory_lock($1)", int64(migrationsLock)); err != nil {
-		return fmt.Errorf("wait to migrate: %w", translate(ctx, err))
+		return fmt.Errorf("wait to migrate: %w", translate(ctx, "", err))
 	}
 
 	db := stdlib.OpenDB(*poolConfig.ConnConfig)
@@ -113,7 +122,7 @@ func migrationError(ctx context.Context, m *migrate.Migrate, err error) error {
 	}
 	cause := failure.OrigErr
 	if _, answered := errors.AsType[*pgconn.PgError](cause); answered {
-		cause = translate(context.WithoutCancel(ctx), cause)
+		cause = translate(context.WithoutCancel(ctx), string(failure.Query), cause)
 	}
 	if m != nil {
 		if version, dirty, versionErr := m.Version(); versionErr == nil && dirty {

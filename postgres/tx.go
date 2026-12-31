@@ -49,7 +49,7 @@ type txState struct {
 	db      *DB
 	tx      pgx.Tx
 	ended   atomic.Bool
-	failure error // the first of its queries that failed
+	failure error // why Postgres rejects its queries, if it does
 
 	afterCommit []func(ctx context.Context)
 }
@@ -74,8 +74,10 @@ func InTx(ctx context.Context) bool {
 // own changes are undone, and the outer one decides about the rest. It takes no options
 // there.
 //
-// If a query fails, Postgres rejects the ones that follow. Tx returns an error in that
-// case even if fn does not. To go on after an expected failure, put it in a nested Tx.
+// If Postgres reports an error, such as a duplicate, it rejects the queries that follow.
+// Tx returns that error even if fn does not. To go on after an expected failure, put it
+// in a nested Tx. An error that does not come from Postgres, such as ErrNotFound or a
+// NULL that does not fit in its field, spoils nothing: whether to go on is up to fn.
 //
 // Do not use the ctx of fn from several goroutines at once.
 func (db *DB) Tx(ctx context.Context, fn func(ctx context.Context) error, opts ...TxOption) error {
@@ -154,7 +156,7 @@ func (s *txState) run(ctx context.Context, fn func(ctx context.Context) error) e
 		return err
 	}
 	if ctx.Err() != nil {
-		return translate(ctx, ctx.Err())
+		return translate(ctx, "", ctx.Err())
 	}
 	if s.tx.Conn().PgConn().TxStatus() == 'E' {
 		return s.ignored()
@@ -181,10 +183,12 @@ func (s *txState) ignored() error {
 	return fmt.Errorf("%s: %w", text, s.failure)
 }
 
-// failed is DB.failed, and remembers the error for ignored and for RetryConflicts.
+// failed is DB.failed, and remembers the error if it spoiled the transaction, for
+// ignored and for RetryConflicts.
 func (s *txState) failed(ctx context.Context, sql string, err error) error {
 	err = s.db.failed(ctx, sql, err)
-	if s.failure == nil {
+	pgErr, answered := errors.AsType[*Error](err)
+	if answered && pgErr.Code != "25P02" { // which only says that an earlier one failed
 		s.failure = err
 	}
 	return err

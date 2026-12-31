@@ -27,13 +27,16 @@ type User struct {
 	DeletedAt *time.Time `db:"deleted_at,softdelete"`
 }
 
+// Not SELECT *: a new column would break the replicas that do not know it yet.
+const userColumns = `id, name, email, created_at, updated_at, deleted_at`
+
 var usersTable = postgres.NewTable[User]("users")
 
 // Users is a repository. It does not know whether it runs in a transaction.
 type Users struct{ db *postgres.DB }
 
 func (r Users) Find(ctx context.Context, id int64) (User, error) {
-	user, err := postgres.One[User](ctx, r.db, `SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL`, id)
+	user, err := postgres.One[User](ctx, r.db, `SELECT `+userColumns+` FROM users WHERE id = $1 AND deleted_at IS NULL`, id)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return user, apierrors.ErrNotFound("user not found").WithCause(err)
 	}
@@ -59,7 +62,7 @@ func (r Users) Search(ctx context.Context, text, sort string, page pagination.Pa
 		Sort(sort, map[string]string{"name": "name", "date": "created_at"}).
 		OrderBy("id").
 		Page(page)
-	return postgres.Paginate[User](ctx, r.db, filter, `SELECT * FROM users`)
+	return postgres.Paginate[User](ctx, r.db, filter, `SELECT `+userColumns+` FROM users`)
 }
 
 type Roles interface {

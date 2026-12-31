@@ -97,7 +97,7 @@ func (db *DB) run(ctx context.Context, sql string, fn func(querier) error) error
 
 // failed translates and logs an error.
 func (db *DB) failed(ctx context.Context, sql string, err error) error {
-	err = translate(ctx, err)
+	err = translate(ctx, sql, err)
 	db.logFailure(ctx, sql, err)
 	return err
 }

@@ -146,3 +146,82 @@ func TestErrBusy_NotIfTheCallerLeft(t *testing.T) {
 		t.Errorf("log: %s", log.Text())
 	}
 }
+
+func TestErrors_HideValuesInNames(t *testing.T) {
+	db, log := open(t, `CREATE TABLE t (id int);
+CREATE FUNCTION deny(v text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'email % taken', v USING ERRCODE = '42501'; END $$;
+CREATE FUNCTION add_column(v text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('INSERT INTO t (%I) VALUES (1)', v); END $$`)
+	for sql, value := range map[string]string{
+		"SELECT to_tsquery($1)": "hunter2 & (", "SELECT $1::text::regclass": "hunter2", "SELECT $1::text::regtype": "hunter2",
+		"SELECT $1::text::regrole": "hunter2", "SELECT current_setting($1)": "hunter2.x", "SELECT deny($1)": "hunter2",
+		"SELECT add_column($1)": "hunter2", "SELECT nextval($1::text)": "hunter2",
+	} {
+		_, err := Exec(t.Context(), db, sql, value)
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v", sql, err)
+		}
+	}
+	if strings.Contains(log.Text(), "hunter2") {
+		t.Errorf("log: %s", log.Text())
+	}
+	for sql, want := range map[string]string{
+		`SELECT Nickname FROM t`: "nickname", `SELECT 1 FRM t x`: "syntax error", `SELECT id + 'a'::text FROM t`: "operator does not exist",
+	} {
+		if _, err := Exec(t.Context(), db, sql); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s must be easy to fix: %v", sql, err)
+		}
+	}
+}
+
+func TestErrors_OtherLanguage(t *testing.T) {
+	for message, shown := range map[string]bool{
+		`relation "users" does not exist`: true, `relation "hunter2" does not exist`: false,
+		`no existe la relación «hunter2»`: false, `Relation „hunter2“ existiert nicht`: false,
+	} {
+		err := translate(t.Context(), "SELECT * FROM Users", &pgconn.PgError{Code: "42P01", Message: message})
+		if got := strings.Contains(err.Error(), message); got != shown {
+			t.Errorf("got %v", err)
+		}
+	}
+	copyFailed := &pgconn.PgError{Code: "57014", Message: "falló COPY desde stdin: hunter2", Routine: "CopyGetData"}
+	if err := translate(t.Context(), "COPY t", copyFailed); strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestError_WrittenByHand(t *testing.T) {
+	err := error(&Error{Code: "23505", Constraint: "users_email_key"})
+	if !errors.Is(err, ErrDuplicateRecord) || err.Error() != "postgres: duplicate record (users_email_key)" {
+		t.Errorf("a test double must work: %v", err)
+	}
+	if got := (&Error{Code: "42P01"}).Error(); !strings.Contains(got, "42P01") {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestErrors_SayWhatHappened(t *testing.T) {
+	db, _ := open(t, "")
+	if _, err := One[int](t.Context(), db, "SELECT 1, 2"); err == nil || !strings.Contains(err.Error(), "2") || !strings.Contains(err.Error(), "column") {
+		t.Errorf("two columns for one value: %v", err)
+	}
+	_ = db.Close(t.Context())
+	if _, err := Exec(t.Context(), db, "SELECT 1"); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Errorf("after Close: %v", err)
+	}
+}
+
+func TestErrors_ConnectionLostInTx(t *testing.T) {
+	db, _ := open(t, "")
+	err := db.Tx(t.Context(), func(ctx context.Context) error {
+		short, cancel := context.WithCancel(ctx)
+		cancel()
+		_, _ = Exec(short, db, "SELECT 1")
+		conn := ctx.Value(txKey{db}).(*txState).tx.Conn()
+		_ = conn.Close(ctx)
+		_, err := Exec(ctx, db, "SELECT 1")
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "connection") {
+		t.Errorf("got %v", err)
+	}
+}

@@ -309,3 +309,14 @@ func TestCopyFrom_HidesValues(t *testing.T) {
 		t.Errorf("log: %s", log.Text())
 	}
 }
+
+func TestInsert_StoredButNotRead(t *testing.T) {
+	type row struct {
+		Nick string `db:"nick,omitzero"`
+	}
+	db, _ := open(t, `CREATE TABLE nicks (nick text)`)
+	err := NewTable[row]("nicks").Insert(t.Context(), db, &row{})
+	if err == nil || !strings.Contains(err.Error(), "was inserted") || !strings.Contains(err.Error(), "nick") {
+		t.Errorf("got %v", err)
+	}
+}

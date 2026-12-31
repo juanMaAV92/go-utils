@@ -16,9 +16,10 @@ import (
 	"github.com/juanMaAV92/go-utils/retry"
 )
 
-// ErrBusy means that no connection became free within Config.AcquireTimeout. The web
+// ErrBusy means that there was no connection within Config.AcquireTimeout: all of them
+// were in use, or the server did not answer to a new one. The web
 // package answers it with a 503.
-var ErrBusy = fmt.Errorf("postgres: no free connection: %w", apierrors.ErrServiceUnavailable())
+var ErrBusy = fmt.Errorf("postgres: no connection available in time: %w", apierrors.ErrServiceUnavailable())
 
 // DB is a pool of connections. It is safe for concurrent use.
 type DB struct {
@@ -111,10 +112,10 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) Ping(ctx context.Context) error {
 	conn, err := db.acquire(ctx)
 	if err != nil {
-		return translate(ctx, err)
+		return translate(ctx, "", err)
 	}
 	defer conn.Release()
-	return translate(ctx, conn.Ping(ctx))
+	return translate(ctx, "", conn.Ping(ctx))
 }
 
 // Close waits for the connections in use and closes the pool. If ctx ends first it
