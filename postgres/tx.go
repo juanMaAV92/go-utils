@@ -50,6 +50,8 @@ type txState struct {
 	tx      pgx.Tx
 	ended   atomic.Bool
 	failure error // the first of its queries that failed
+
+	afterCommit []func(ctx context.Context)
 }
 
 // A context has the transaction of each DB, and apart the innermost of them all.
@@ -97,6 +99,9 @@ func (db *DB) Tx(ctx context.Context, fn func(ctx context.Context) error, opts .
 		state = &txState{db: db}
 		return struct{}{}, db.topTx(ctx, state, o.TxOptions, fn)
 	})
+	if err == nil {
+		db.runAfterCommit(ctx, state.afterCommit)
+	}
 	return err
 }
 
@@ -125,7 +130,12 @@ func (db *DB) nestedTx(ctx context.Context, outer *txState, fn func(ctx context.
 	if err != nil {
 		return outer.failed(ctx, "SAVEPOINT", err)
 	}
-	return (&txState{db: db, tx: tx}).run(ctx, fn)
+	s := &txState{db: db, tx: tx}
+	if err := s.run(ctx, fn); err != nil {
+		return err
+	}
+	outer.afterCommit = append(outer.afterCommit, s.afterCommit...)
+	return nil
 }
 
 // run calls fn and ends the transaction, whichever way fn ends.
