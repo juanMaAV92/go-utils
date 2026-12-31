@@ -6,7 +6,8 @@ import "log/slog"
 type Option func(*options)
 
 type options struct {
-	level slog.Level
+	level         slog.Level
+	sensitiveKeys []string
 }
 
 func applyOptions(opts ...Option) *options {
@@ -24,4 +25,9 @@ func WithLevel(l Level) Option {
 			o.level = sl
 		}
 	}
+}
+
+// WithSensitiveKeys hides more fields, such as "email", besides redact.DefaultKeys.
+func WithSensitiveKeys(keys ...string) Option {
+	return func(o *options) { o.sensitiveKeys = append(o.sensitiveKeys, keys...) }
 }
