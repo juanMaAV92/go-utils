@@ -189,3 +189,15 @@ func TestNilErrorResponse(t *testing.T) {
 		t.Errorf("got %q, %v", e.Error(), e.Unwrap())
 	}
 }
+
+func TestFromStatus(t *testing.T) {
+	for _, want := range []*ErrorResponse{
+		ErrBadRequest(), ErrUnauthorized(), ErrForbidden(), ErrNotFound(), ErrMethodNotAllowed(), ErrRequestTimeout(), ErrConflict(), ErrRequestEntityTooLarge(),
+		ErrUnsupportedMediaType(), ErrUnprocessable(), ErrTooManyRequests(), ErrInternalServer(), ErrBadGateway(), ErrServiceUnavailable(),
+		New(418, "418", []string{"I'm a teapot"}),
+	} {
+		if got := FromStatus(want.HttpCode); got.Error() != want.Error() {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package errors
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 // ErrorResponse is a structured HTTP error that implements the error interface.
@@ -125,6 +126,43 @@ func ErrBadGateway(messages ...string) *ErrorResponse {
 
 func ErrServiceUnavailable(messages ...string) *ErrorResponse {
 	return &ErrorResponse{HttpCode: http.StatusServiceUnavailable, Code: StatusServiceUnavailableCode, Messages: defaultMessages(messages, "service unavailable")}
+}
+
+// FromStatus returns the predefined error of an HTTP status. One without its own
+// has the number as its code.
+func FromStatus(httpCode int) *ErrorResponse {
+	switch httpCode {
+	case http.StatusBadRequest:
+		return ErrBadRequest()
+	case http.StatusUnauthorized:
+		return ErrUnauthorized()
+	case http.StatusForbidden:
+		return ErrForbidden()
+	case http.StatusNotFound:
+		return ErrNotFound()
+	case http.StatusMethodNotAllowed:
+		return ErrMethodNotAllowed()
+	case http.StatusRequestTimeout:
+		return ErrRequestTimeout()
+	case http.StatusConflict:
+		return ErrConflict()
+	case http.StatusRequestEntityTooLarge:
+		return ErrRequestEntityTooLarge()
+	case http.StatusUnsupportedMediaType:
+		return ErrUnsupportedMediaType()
+	case http.StatusUnprocessableEntity:
+		return ErrUnprocessable()
+	case http.StatusTooManyRequests:
+		return ErrTooManyRequests()
+	case http.StatusInternalServerError:
+		return ErrInternalServer()
+	case http.StatusBadGateway:
+		return ErrBadGateway()
+	case http.StatusServiceUnavailable:
+		return ErrServiceUnavailable()
+	default:
+		return New(httpCode, strconv.Itoa(httpCode), []string{http.StatusText(httpCode)})
+	}
 }
 
 func defaultMessages(provided []string, fallback string) []string {
