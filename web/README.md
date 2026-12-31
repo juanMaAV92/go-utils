@@ -71,7 +71,7 @@ Por ruta: `CacheControl`, `BodyLimit`, `RateLimit` e `InternalKey`.
 
 ## Servidor
 
-Al recibir `SIGTERM`: `Ready` pasa a 503, espera `WithDrainDelay`, deja terminar las peticiones en curso (20 s) y cierra los recursos en orden inverso (10 s). Una segunda señal termina el proceso de inmediato.
+Al recibir `SIGTERM`: `Ready` pasa a 503, espera `WithDrainDelay`, deja terminar las peticiones en curso (20 s) y cierra los recursos en orden inverso (10 s). Una segunda señal termina el proceso de inmediato; por eso, desde que empieza el apagado, un manejador propio de `SIGINT` o `SIGTERM` deja de recibirlas.
 
 Los tiempos límite tienen valores por defecto. `WithWriteTimeout`, 60 s, también corta descargas largas: súbelo si envías archivos grandes.
 

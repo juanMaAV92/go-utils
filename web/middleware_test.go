@@ -19,7 +19,7 @@ func TestRecover(t *testing.T) {
 	log := &logtest.Recorder{}
 	m := NewMux(log)
 	m.Use(Recover(log))
-	m.Handle("GET /", panics("password=abc boom"))
+	m.Handle("GET /", panics("password=hunter2 boom"))
 	w := serve(m, "GET", "/", "")
 	wantError(t, w, 500, "INTERNAL_ERROR")
 	lines := log.Entries()
@@ -27,7 +27,7 @@ func TestRecover(t *testing.T) {
 		t.Fatalf("got %s", log.Text())
 	}
 	text := log.Text()
-	if !strings.Contains(text, "boom") || !strings.Contains(text, "middleware_test.go") || strings.Contains(text, "abc") {
+	if !strings.Contains(text, "boom") || !strings.Contains(text, "middleware_test.go") || strings.Contains(text, "hunter2") {
 		t.Errorf("got %s", text)
 	}
 }
@@ -152,9 +152,9 @@ func TestAccessLog_WhenThePanicPassesThrough(t *testing.T) {
 
 func TestAccessLog_HidesCredentials(t *testing.T) {
 	log := &logtest.Recorder{}
-	serve(accessMux(log, WithSensitiveKeys("email")), "GET", "/users/7?token=abc&email=a@x.com&q=ok", "")
+	serve(accessMux(log, WithSensitiveKeys("email")), "GET", "/users/7?token=hunter2&email=a@x.com&q=ok", "")
 	text := log.Text()
-	if strings.Contains(text, "abc") || strings.Contains(text, "a@x.com") || !strings.Contains(text, "q=ok") {
+	if strings.Contains(text, "hunter2") || strings.Contains(text, "a@x.com") || !strings.Contains(text, "q=ok") {
 		t.Errorf("got %s", text)
 	}
 }

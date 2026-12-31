@@ -113,7 +113,8 @@ func (s *Server) Addr() net.Addr {
 
 // Run serves until ctx ends or the process receives SIGINT or SIGTERM, and then
 // stops in order. It returns nil after a clean stop. A second signal ends the
-// process at once. The resources are closed in every case, even if Run cannot
+// process at once: when the stop begins, no handler of the program receives these
+// signals any more. The resources are closed in every case, even if Run cannot
 // listen.
 func (s *Server) Run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)

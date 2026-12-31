@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"reflect"
 	"strings"
 	"testing"
@@ -157,8 +158,6 @@ func TestCall_TransportError(t *testing.T) {
 	}})
 	short := httpclient.WithTimeout(50 * time.Millisecond)
 	refused := "http://127.0.0.1:1"
-	done := make(chan struct{})
-	defer close(done)
 
 	for name, tc := range map[string]struct {
 		url  string
@@ -178,13 +177,13 @@ func TestCall_TransportError(t *testing.T) {
 			_, _ = io.WriteString(w, "<Envelope>")
 		}), nil, true},
 		"no answer": {handler(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }), nil, true},
-		"timeout": {handler(func(_ http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			select {
-			case <-r.Context().Done():
-			case <-done:
-			}
-		}), short, true},
+		"timeout": {"http://h", httpclient.WithTransport(transport(func(r *http.Request) (*http.Response, error) {
+			hooks := httptrace.ContextClientTrace(r.Context())
+			hooks.GetConn("h:80")
+			hooks.GotConn(httptrace.GotConnInfo{})
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})), true},
 		"redirect to nowhere": {handler(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, refused, http.StatusTemporaryRedirect)
 		}), nil, true},
@@ -195,7 +194,7 @@ func TestCall_TransportError(t *testing.T) {
 		} else {
 			opts = append(opts, httpclient.WithTimeout(10*time.Second))
 		}
-		if name == "dial too slow" {
+		if name == "dial too slow" || name == "timeout" {
 			opts = append(opts, short)
 		}
 		log := &logtest.Recorder{}
