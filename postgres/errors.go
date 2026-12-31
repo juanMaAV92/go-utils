@@ -41,6 +41,8 @@ func (e *Error) Error() string {
 	switch {
 	case e.kind != nil:
 		text += e.kind.Error()
+	case strings.HasPrefix(e.cause.Message, "COPY from stdin failed"): // it repeats an error of pgx
+		return text + "a value of the rows does not fit in its column (" + e.Code + ")"
 	case quotesValues(e.Code):
 		text += "the query failed with code " + e.Code
 		if m := inParameter.FindStringSubmatch(e.cause.Where); m != nil {
@@ -177,9 +179,13 @@ const maxSQL = 2048
 
 // shortSQL puts a statement in one line and cuts it.
 func shortSQL(sql string) string {
+	more := ""
+	if len(sql) > 4*maxSQL { // a large batch has megabytes
+		sql, more = strings.ToValidUTF8(sql[:4*maxSQL], ""), "…"
+	}
 	sql = strings.Join(strings.Fields(sql), " ")
 	if len(sql) > maxSQL {
-		sql = strings.ToValidUTF8(sql[:maxSQL], "") + "…"
+		return strings.ToValidUTF8(sql[:maxSQL], "") + "…"
 	}
-	return sql
+	return sql + more
 }
