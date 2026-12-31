@@ -64,13 +64,20 @@ func New(ctx context.Context, cfg Config, log logger.Logger, opts ...Option) (*D
 	if err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
-	policy := retry.Policy{Attempts: 3, BaseDelay: o.retryDelay, Retryable: canReconnect}
-	_, err = retry.Do(ctx, policy, func(ctx context.Context) (struct{}, error) { return struct{}{}, pool.Ping(ctx) })
-	if err != nil {
+	if err := connect(ctx, o.retryDelay, pool.Ping); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("postgres: connect: %w", err)
+		return nil, err
 	}
 	return &DB{pool: pool, cfg: cfg, log: log}, nil
+}
+
+func connect(ctx context.Context, retryDelay time.Duration, fn func(ctx context.Context) error) error {
+	policy := retry.Policy{Attempts: 3, BaseDelay: retryDelay, Retryable: canReconnect}
+	_, err := retry.Do(ctx, policy, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
+	if err != nil {
+		return fmt.Errorf("postgres: connect: %w", err)
+	}
+	return nil
 }
 
 // pool sets the password apart, so that no error of the parser can quote it.
