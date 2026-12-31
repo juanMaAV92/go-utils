@@ -182,3 +182,10 @@ func TestCodesAreStable(t *testing.T) {
 		t.Errorf("got %s, %s", ValidationErrorCode, InvalidRequestCode)
 	}
 }
+
+func TestNilErrorResponse(t *testing.T) {
+	var e *ErrorResponse
+	if e.Error() == "" || e.Unwrap() != nil {
+		t.Errorf("got %q, %v", e.Error(), e.Unwrap())
+	}
+}

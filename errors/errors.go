@@ -25,6 +25,9 @@ func New(httpCode int, code string, messages []string) *ErrorResponse {
 }
 
 func (e *ErrorResponse) Error() string {
+	if e == nil {
+		return "nil *errors.ErrorResponse"
+	}
 	s := fmt.Sprintf("HTTP_STATUS=%d CODE=%s MESSAGES=%v", e.HttpCode, e.Code, e.Messages)
 	if e.cause != nil {
 		s += " CAUSE=" + e.cause.Error()
@@ -33,7 +36,15 @@ func (e *ErrorResponse) Error() string {
 }
 
 // Unwrap returns the cause, so errors.Is and errors.As can reach it.
-func (e *ErrorResponse) Unwrap() error { return e.cause }
+//
+// Like Error, it accepts a nil e: a function that returns a nil *ErrorResponse as
+// an error gives a value that is not nil.
+func (e *ErrorResponse) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
 
 func (e *ErrorResponse) ErrorCode() string       { return e.Code }
 func (e *ErrorResponse) ErrorMessages() []string { return e.Messages }
