@@ -7,7 +7,7 @@ import (
 	"reflect"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/juanMaAV92/go-utils/v2/logger"
+	"github.com/juanMaAV92/go-utils/logger"
 	"gorm.io/gorm"
 )
 
@@ -172,7 +172,7 @@ func (db *database) Exec(ctx context.Context, model any, sql string, args ...any
 	if ctx == nil {
 		return QueryResult{}, errors.New("context is required")
 	}
-	if model != nil && reflect.TypeOf(model).Kind() != reflect.Ptr {
+	if model != nil && reflect.TypeOf(model).Kind() != reflect.Pointer {
 		return QueryResult{}, errors.New("model must be a pointer")
 	}
 
@@ -222,7 +222,7 @@ func validate(ctx context.Context, model any) error {
 	if model == nil {
 		return errors.New("model is required")
 	}
-	if reflect.TypeOf(model).Kind() != reflect.Ptr {
+	if reflect.TypeOf(model).Kind() != reflect.Pointer {
 		return errors.New("model must be a pointer")
 	}
 	return nil
@@ -230,7 +230,7 @@ func validate(ctx context.Context, model any) error {
 
 func validateSlice(model any) error {
 	t := reflect.TypeOf(model)
-	if t.Kind() != reflect.Ptr || t.Elem().Kind() != reflect.Slice {
+	if t.Kind() != reflect.Pointer || t.Elem().Kind() != reflect.Slice {
 		return errors.New("model must be a pointer to a slice")
 	}
 	return nil

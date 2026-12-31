@@ -131,3 +131,36 @@ func TestStartEndOfDayRange(t *testing.T) {
 		t.Error("fixedTime should be within [StartOfDay, EndOfDay]")
 	}
 }
+
+func TestFormatDate(t *testing.T) {
+	if got := FormatDate(&fixedTime); got != "2024-03-15" {
+		t.Errorf("got %q", got)
+	}
+	if got := FormatDate(nil); got != "" {
+		t.Errorf("nil: got %q", got)
+	}
+}
+
+func TestFormatDateTime(t *testing.T) {
+	if got := FormatDateTime(&fixedTime); got != "2024-03-15T10:30:00Z" {
+		t.Errorf("got %q", got)
+	}
+	if got := FormatDateTime(nil); got != "" {
+		t.Errorf("nil: got %q", got)
+	}
+}
+
+func TestTimeValue(t *testing.T) {
+	if got := TimeValue(&fixedTime); !got.Equal(fixedTime) {
+		t.Errorf("got %v", got)
+	}
+	if got := TimeValue(nil); !got.IsZero() {
+		t.Errorf("nil: got %v", got)
+	}
+}
+
+func TestTimePtr(t *testing.T) {
+	if got := TimePtr(fixedTime); got == nil || !got.Equal(fixedTime) {
+		t.Errorf("got %v", got)
+	}
+}

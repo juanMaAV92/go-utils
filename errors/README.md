@@ -1,100 +1,57 @@
 # errors
 
-Structured HTTP error responses that implement the `error` interface. Framework-agnostic core — Echo integration is in `errors/echo`.
-
-## Types
+Errores HTTP con código y mensajes, listos para responder como JSON. El núcleo no depende de ningún framework; la integración con Echo está en `errors/echo`.
 
 ```go
-type ErrorResponse struct {
-    Code     string   `json:"code"`
-    Messages []string `json:"messages,omitempty"`
-    HttpCode int      `json:"-"`
-}
-```
+import apperrors "github.com/juanMaAV92/go-utils/errors"
 
-`HttpCode` is excluded from JSON. Use `ErrorHTTPCode()` to set the response status code.
-
-## Constructor
-
-```go
-func New(httpCode int, code string, messages []string) *ErrorResponse
-```
-
-## Methods
-
-```go
-func (e *ErrorResponse) Error() string           // implements error
-func (e *ErrorResponse) ErrorCode() string
-func (e *ErrorResponse) ErrorMessages() []string
-func (e *ErrorResponse) ErrorHTTPCode() int
-func (e *ErrorResponse) WithMessage(msg string) *ErrorResponse   // returns a copy
-func (e *ErrorResponse) WithMessages(msgs []string) *ErrorResponse
-```
-
-`WithMessage` / `WithMessages` return a new `*ErrorResponse` — the original is not modified.
-
-## Predefined constructors
-
-Each call returns a fresh `*ErrorResponse`. Modifying one instance does not affect others.
-
-```go
-ErrBadRequest(messages ...string)           // 400
-ErrUnauthorized(messages ...string)         // 401
-ErrForbidden(messages ...string)            // 403
-ErrNotFound(messages ...string)             // 404
-ErrMethodNotAllowed(messages ...string)     // 405
-ErrRequestTimeout(messages ...string)       // 408
-ErrTooManyRequests(messages ...string)      // 429
-ErrRequestEntityTooLarge(messages ...string)// 413
-ErrUnsupportedMediaType(messages ...string) // 415
-ErrInternalServer(messages ...string)       // 500
-ErrBadGateway(messages ...string)           // 502
-ErrServiceUnavailable(messages ...string)   // 503
-```
-
-## Error code constants
-
-```go
-errors.StatusNotFoundCode        // "NOT_FOUND"
-errors.StatusUnauthorizedCode    // "UNAUTHORIZED"
-errors.ValidationErrorCode       // "VALIDATION_ERROR"
-// ...
-```
-
-## Usage
-
-```go
-import (
-    stderrors "errors"
-
-    apperrors "github.com/juanMaAV92/go-utils/v2/errors"
-)
-
-// Return predefined
 return apperrors.ErrNotFound()
-return apperrors.ErrUnauthorized("token expired")
+return apperrors.ErrConflict("el email ya existe")
+return apperrors.ErrBadRequest().WithMessages([]string{"falta email", "falta nombre"})
+return apperrors.New(http.StatusTeapot, "IM_A_TEAPOT", []string{"short and stout"})
+```
 
-// Custom message on predefined
-return apperrors.ErrBadRequest().WithMessage("email is required")
-return apperrors.ErrBadRequest().WithMessages([]string{"email required", "name required"})
+```json
+{ "code": "CONFLICT", "messages": ["el email ya existe"] }
+```
 
-// Fully custom
-return apperrors.New(http.StatusConflict, "CONFLICT", []string{"resource already exists"})
+## Guardar la causa
 
-// Type-check in middleware — use the stdlib errors.As (this package does not
-// re-export As/Is), aliasing this package to avoid the name clash.
-var appErr *apperrors.ErrorResponse
-if stderrors.As(err, &appErr) {
-    // appErr.ErrorHTTPCode(), appErr.ErrorCode()
+```go
+if err != nil {
+	return apperrors.ErrInternalServer().WithCause(err)
 }
 ```
 
-## Echo integration
+La causa aparece en `Error()`, para el log, y se puede buscar con `errors.Is` y `errors.As`. **Nunca sale en el JSON**, así que el cliente no la ve.
+
+No pongas `err.Error()` como mensaje: los mensajes sí llegan al cliente.
+
+## Constructores
+
+| Función | HTTP | `code` |
+|---|---|---|
+| `ErrBadRequest` | 400 | `BAD_REQUEST` |
+| `ErrUnauthorized` | 401 | `UNAUTHORIZED` |
+| `ErrForbidden` | 403 | `FORBIDDEN` |
+| `ErrNotFound` | 404 | `NOT_FOUND` |
+| `ErrMethodNotAllowed` | 405 | `METHOD_NOT_ALLOWED` |
+| `ErrRequestTimeout` | 408 | `REQUEST_TIMEOUT` |
+| `ErrConflict` | 409 | `CONFLICT` |
+| `ErrRequestEntityTooLarge` | 413 | `REQUEST_ENTITY_TOO_LARGE` |
+| `ErrUnsupportedMediaType` | 415 | `UNSUPPORTED_MEDIA_TYPE` |
+| `ErrUnprocessable` | 422 | `UNPROCESSABLE_ENTITY` |
+| `ErrTooManyRequests` | 429 | `TOO_MANY_REQUESTS` |
+| `ErrInternalServer` | 500 | `INTERNAL_ERROR` |
+| `ErrBadGateway` | 502 | `BAD_GATEWAY` |
+| `ErrServiceUnavailable` | 503 | `SERVICE_UNAVAILABLE` |
+
+Cada llamada devuelve un error nuevo. `WithMessage`, `WithMessages` y `WithCause` devuelven una copia y no cambian el original.
+
+## Echo
 
 ```go
 import echoerr "github.com/juanMaAV92/go-utils/errors/echo"
 
 e.HTTPErrorHandler = echoerr.HTTPErrorHandler
 ```
-
-Handles both `*errors.ErrorResponse` and `*echo.HTTPError`, normalizing both into the same JSON shape.

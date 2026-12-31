@@ -7,6 +7,8 @@ const (
 	StatusNotFoundCode              = "NOT_FOUND"
 	StatusMethodNotAllowedCode      = "METHOD_NOT_ALLOWED"
 	StatusRequestTimeoutCode        = "REQUEST_TIMEOUT"
+	StatusConflictCode              = "CONFLICT"
+	StatusUnprocessableEntityCode   = "UNPROCESSABLE_ENTITY"
 	StatusRequestEntityTooLargeCode = "REQUEST_ENTITY_TOO_LARGE"
 	StatusUnsupportedMediaTypeCode  = "UNSUPPORTED_MEDIA_TYPE"
 	StatusTooManyRequestsCode       = "TOO_MANY_REQUESTS"

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/juanMaAV92/go-utils/redact"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -41,20 +42,25 @@ type Logger interface {
 }
 
 type logger struct {
-	sl *slog.Logger
+	sl       *slog.Logger
+	redactor *redact.Redactor
+	exit     func(code int)
 }
 
 // New creates a Logger. serviceName is attached to every log entry.
 // environment controls output: "local" → text (human-readable), anything else → JSON.
+// Credentials in the message and in the fields are hidden; see the redact package.
 func New(serviceName, environment string, opts ...Option) Logger {
-	cfg := applyOptions(opts...)
-	handler := buildHandler(cfg.level, environment)
-	sl := slog.New(handler).With("service", serviceName)
-	return &logger{sl: sl}
+	return newLogger(os.Stdout, serviceName, environment, opts...)
 }
 
-func buildHandler(level slog.Level, environment string) slog.Handler {
-	return buildHandlerTo(os.Stdout, level, environment)
+func newLogger(w io.Writer, serviceName, environment string, opts ...Option) *logger {
+	cfg := applyOptions(opts...)
+	return &logger{
+		sl:       slog.New(buildHandlerTo(w, cfg.level, environment)).With("service", serviceName),
+		redactor: redact.New(cfg.sensitiveKeys...),
+		exit:     os.Exit,
+	}
 }
 
 func buildHandlerTo(w io.Writer, level slog.Level, environment string) slog.Handler {
@@ -81,10 +87,7 @@ func buildHandlerTo(w io.Writer, level slog.Level, environment string) slog.Hand
 
 // newWithWriter creates a Logger that writes to w. Used in tests.
 func newWithWriter(w io.Writer, serviceName string, opts ...Option) Logger {
-	cfg := applyOptions(opts...)
-	handler := buildHandlerTo(w, cfg.level, "production")
-	sl := slog.New(handler).With("service", serviceName)
-	return &logger{sl: sl}
+	return newLogger(w, serviceName, "production", opts...)
 }
 
 // otelHandler wraps any slog.Handler and injects OTel trace_id/span_id
@@ -117,31 +120,30 @@ func (h *otelHandler) WithGroup(name string) slog.Handler {
 }
 
 func (l *logger) Fatal(ctx context.Context, step, message string, args ...any) {
-	l.sl.Log(ctx, slog.Level(12), message, buildArgs(step, args)...)
-	os.Exit(1)
+	l.log(ctx, FatalLevel, step, message, args)
+	l.exit(1)
 }
 
 func (l *logger) Error(ctx context.Context, step, message string, args ...any) {
-	l.sl.ErrorContext(ctx, message, buildArgs(step, args)...)
+	l.log(ctx, ErrorLevel, step, message, args)
 }
 
 func (l *logger) Warning(ctx context.Context, step, message string, args ...any) {
-	l.sl.WarnContext(ctx, message, buildArgs(step, args)...)
+	l.log(ctx, WarningLevel, step, message, args)
 }
 
 func (l *logger) Info(ctx context.Context, step, message string, args ...any) {
-	l.sl.InfoContext(ctx, message, buildArgs(step, args)...)
+	l.log(ctx, InfoLevel, step, message, args)
 }
 
 func (l *logger) Debug(ctx context.Context, step, message string, args ...any) {
-	l.sl.DebugContext(ctx, message, buildArgs(step, args)...)
+	l.log(ctx, DebugLevel, step, message, args)
 }
 
-// buildArgs prepends "step" to args so it appears as a flat field in every record.
-// args must be key-value pairs. Non-string keys and unpaired keys are skipped by slog.
-func buildArgs(step string, args []any) []any {
-	out := make([]any, 0, len(args)+2)
-	out = append(out, "step", step)
-	out = append(out, args...)
-	return out
+func (l *logger) log(ctx context.Context, level Level, step, message string, args []any) {
+	sl := slogLevel[level]
+	if !l.sl.Enabled(ctx, sl) {
+		return
+	}
+	l.sl.LogAttrs(ctx, sl, l.redactor.String(message), l.fields(step, args)...)
 }

@@ -31,6 +31,30 @@ func ParseDateTime(value string) (*time.Time, error) {
 	return &t, nil
 }
 
+// FormatDate formats t as "2006-01-02". Returns "" if t is nil.
+func FormatDate(t *time.Time) string { return format(t, DateLayout) }
+
+// FormatDateTime formats t as RFC3339. Returns "" if t is nil.
+func FormatDateTime(t *time.Time) string { return format(t, DateTimeLayout) }
+
+func format(t *time.Time, layout string) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format(layout)
+}
+
+// TimeValue dereferences t. Returns the zero time if t is nil.
+func TimeValue(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
+}
+
+// TimePtr returns a pointer to t.
+func TimePtr(t time.Time) *time.Time { return &t }
+
 // IsZeroOrNil reports whether t is nil or the zero time.
 func IsZeroOrNil(t *time.Time) bool {
 	return t == nil || t.IsZero()

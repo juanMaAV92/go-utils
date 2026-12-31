@@ -1,10 +1,5 @@
 package pointers
 
-// Pointer returns a pointer to v.
-func Pointer[T any](v T) *T {
-	return &v
-}
-
 // Value dereferences p. Returns zero if p is nil.
 func Value[T any](p *T) T {
 	if p == nil {

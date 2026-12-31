@@ -2,18 +2,6 @@ package pointers
 
 import "testing"
 
-func TestPointer(t *testing.T) {
-	p := Pointer(42)
-	if p == nil || *p != 42 {
-		t.Fatalf("Pointer(42) = %v, want 42", p)
-	}
-
-	s := Pointer("hello")
-	if s == nil || *s != "hello" {
-		t.Fatalf("Pointer(\"hello\") = %v, want \"hello\"", s)
-	}
-}
-
 func TestValue(t *testing.T) {
 	n := 99
 	if got := Value(&n); got != 99 {
@@ -34,9 +22,9 @@ func TestFirstNonNil(t *testing.T) {
 		want   *int
 	}{
 		{"all nil", []*int{nil, nil}, nil},
-		{"first non-nil", []*int{Pointer(1), nil}, Pointer(1)},
-		{"second non-nil", []*int{nil, Pointer(2)}, Pointer(2)},
-		{"multiple non-nil returns first", []*int{Pointer(1), Pointer(2)}, Pointer(1)},
+		{"first non-nil", []*int{new(1), nil}, new(1)},
+		{"second non-nil", []*int{nil, new(2)}, new(2)},
+		{"multiple non-nil returns first", []*int{new(1), new(2)}, new(1)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -57,9 +45,9 @@ func TestFirstNonNilOrEmptyString(t *testing.T) {
 		want   *string
 	}{
 		{"all nil", []*string{nil, nil}, nil},
-		{"all empty", []*string{Pointer(""), Pointer("")}, nil},
-		{"first non-empty", []*string{Pointer("a"), Pointer("b")}, Pointer("a")},
-		{"skip empty then non-empty", []*string{Pointer(""), nil, Pointer("x")}, Pointer("x")},
+		{"all empty", []*string{new(""), new("")}, nil},
+		{"first non-empty", []*string{new("a"), new("b")}, new("a")},
+		{"skip empty then non-empty", []*string{new(""), nil, new("x")}, new("x")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

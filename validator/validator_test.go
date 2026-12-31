@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	apperrors "github.com/juanMaAV92/go-utils/v2/errors"
+	playground "github.com/go-playground/validator/v10"
+	apperrors "github.com/juanMaAV92/go-utils/errors"
 )
 
 // ---- test structs ----
@@ -226,4 +227,26 @@ func TestBindAndValidate_ValidationError(t *testing.T) {
 	req := userRequest{Email: "bad", Username: "ab", Age: 5}
 	err := v.BindAndValidate(&mockBinder{}, &req)
 	assertHTTPCode(t, err, 422)
+}
+
+func TestBindAndValidate_KeepsBindCause(t *testing.T) {
+	cause := errors.New("bad json")
+	err := New().BindAndValidate(&mockBinder{err: cause}, &userRequest{})
+	assertHTTPCode(t, err, 400)
+	if !errors.Is(err, cause) {
+		t.Errorf("the bind error was lost: %v", err)
+	}
+}
+
+func TestValidate_NonValidationErrorIsNotLost(t *testing.T) {
+	for name, data := range map[string]any{"nil pointer": (*userRequest)(nil), "not a struct": 42} {
+		t.Run(name, func(t *testing.T) {
+			err := New().Validate(data)
+			assertHTTPCode(t, err, 500)
+			var invalid *playground.InvalidValidationError
+			if !errors.As(err, &invalid) {
+				t.Errorf("the original error was lost: %v", err)
+			}
+		})
+	}
 }

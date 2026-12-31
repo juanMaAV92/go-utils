@@ -1,74 +1,57 @@
 # logger
 
-Structured logging via `log/slog` (stdlib). Key behaviors:
-- Fields are **flat** at the JSON root — queryable directly in Grafana/Loki/Datadog without path notation
-- `trace_id` and `span_id` injected automatically from the OTel context when a span is active
-- `"local"` environment → plain-text console output (`key=value`); anything else → JSON to stdout
-- `Fatal` calls `os.Exit(1)` after logging — do not use inside request handlers
-
-## Interface
+Log estructurado sobre `log/slog`.
 
 ```go
-type Logger interface {
-    Fatal(ctx context.Context, step, message string, args ...any)
-    Error(ctx context.Context, step, message string, args ...any)
-    Warning(ctx context.Context, step, message string, args ...any)
-    Info(ctx context.Context, step, message string, args ...any)
-    Debug(ctx context.Context, step, message string, args ...any)
-}
-```
-
-## Constructor
-
-```go
-func New(serviceName, environment string, opts ...Option) Logger
-```
-
-## Options
-
-```go
-logger.WithLevel(logger.DebugLevel)   // default: InfoLevel
-```
-
-Available levels: `FatalLevel`, `ErrorLevel`, `WarningLevel`, `InfoLevel`, `DebugLevel`
-
-## Usage
-
-```go
-import "github.com/juanMaAV92/go-utils/logger"
-
 log := logger.New("order-service", "production")
 log := logger.New("order-service", "local", logger.WithLevel(logger.DebugLevel))
 
-log.Info(ctx, "order.create", "order created", "orderID", id, "userID", uid)
-log.Error(ctx, "payment.charge", "charge failed", "amount", 100, "err", err)
-log.Debug(ctx, "cache.hit", "cache hit", "key", cacheKey)
-log.Warning(ctx, "rate.limit", "approaching limit", "usage", 0.9)
+log.Info(ctx, "order.create", "order created", "order_id", id, "user_id", uid)
+log.Error(ctx, "payment.charge", "charge failed", "amount", 100, "error", err)
 ```
 
-Produces (JSON, production):
 ```json
 {
-  "level": "info",
+  "time": "2026-12-31T10:30:00Z",
+  "level": "INFO",
+  "message": "order created",
   "service": "order-service",
-  "time": "2024-03-15T10:30:00Z",
   "step": "order.create",
-  "orderID": "ord_123",
-  "userID": "usr_456",
+  "order_id": "ord_123",
+  "user_id": "usr_456",
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "span_id": "00f067aa0ba902b7",
-  "message": "order created"
+  "span_id": "00f067aa0ba902b7"
 }
 ```
 
-## Conventions
+- `step` identifica la operación: `entidad.acción`.
+- Los argumentos van en pares `"llave", valor`; también acepta `slog.Attr`. Uno sin llave sale como `!BADKEY`.
+- Los campos quedan **planos**, en la raíz del JSON, para filtrarlos sin rutas.
+- `trace_id` y `span_id` se agregan solos si hay un span activo en el contexto.
+- Con el entorno `"local"` escribe texto legible; con cualquier otro, JSON.
+- `Fatal` termina el proceso con código 1. Úsalo solo en el arranque.
 
-- `step` identifies the operation: `"entity.action"` (e.g. `"user.create"`, `"payment.charge"`)
-- `args` are key-value pairs: `"key", value, "key2", value2, ...`
-- Non-string keys and unpaired keys are silently skipped
-- Avoid using reserved keys as custom fields: `level`, `time`, `message`, `service`, `step`, `trace_id`, `span_id`
+## Credenciales
 
-## Notes
+El mensaje y todos los campos pasan por [`redact`](../redact/README.md): contraseñas, tokens y llaves salen como `[FILTERED]`, también dentro de structs, mapas, URLs y errores.
 
-- `trace_id`/`span_id` are only populated when `telemetry.InitTelemetry` has been called and a span is active in the context
-- Dependencies: `log/slog` (stdlib), `go.opentelemetry.io/otel/trace`
+```go
+log := logger.New("order-service", "production", logger.WithSensitiveKeys("email", "document_number"))
+```
+
+`WithSensitiveKeys` suma nombres a los que ya se ocultan; los datos personales no están por defecto.
+
+## Lo que no hace fallar un log
+
+- Un error `nil` con tipo sale como `null`.
+- Un valor que no se puede convertir a JSON, o cuyo método hace `panic`, sale como `[FILTERED]`.
+- Con el nivel apagado no se convierte ni se revisa ningún argumento.
+
+## Opciones
+
+| Opción | Por defecto |
+|---|---|
+| `WithLevel(nivel)`: `FatalLevel`, `ErrorLevel`, `WarningLevel`, `InfoLevel`, `DebugLevel` | `InfoLevel` |
+| `WithSensitiveKeys(nombres...)` | solo `redact.DefaultKeys()` |
+
+No uses como campo propio `time`, `level`, `message`, `service`, `step`, `trace_id` ni `span_id`.

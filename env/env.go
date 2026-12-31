@@ -22,11 +22,16 @@ func MustHave(keys ...string) {
 	}
 }
 
-// GetEnv returns the value of key. Panics if the variable is unset or blank.
-// Intended for required configuration — fail fast at startup.
+// GetEnv returns the value of key, or "" if it is unset or blank.
 func GetEnv(key string) string {
-	value := os.Getenv(key)
-	if strings.TrimSpace(value) == "" {
+	return GetEnvWithDefault(key, "")
+}
+
+// MustGetEnv returns the value of key. Panics if the variable is unset or blank.
+// Intended for required configuration — fail fast at startup.
+func MustGetEnv(key string) string {
+	value := GetEnv(key)
+	if value == "" {
 		panic("environment variable " + key + " is not set or empty")
 	}
 	return value
@@ -49,45 +54,45 @@ func GetEnvironment() string {
 	return LocalEnvironment
 }
 
-// GetEnvAsIntWithDefault returns key parsed as int, or defaultValue if unset.
+// MustGetEnvAsIntWithDefault returns key parsed as int, or defaultValue if unset.
 // Panics if the variable is set but not a valid integer.
-func GetEnvAsIntWithDefault(key string, defaultValue int) int {
+func MustGetEnvAsIntWithDefault(key string, defaultValue int) int {
 	value := os.Getenv(key)
 	if value == "" {
 		return defaultValue
 	}
 	n, err := strconv.Atoi(value)
 	if err != nil {
-		panic(fmt.Sprintf("env %q is not a valid integer: %q", key, value))
+		panic(fmt.Sprintf("env %q is not a valid integer", key))
 	}
 	return n
 }
 
-// GetEnvAsDurationWithDefault returns key parsed as time.Duration, or defaultValue if unset.
+// MustGetEnvAsDurationWithDefault returns key parsed as time.Duration, or defaultValue if unset.
 // Panics if the variable is set but not a valid duration string (e.g. "30s", "1m").
-func GetEnvAsDurationWithDefault(key string, defaultValue time.Duration) time.Duration {
+func MustGetEnvAsDurationWithDefault(key string, defaultValue time.Duration) time.Duration {
 	value := os.Getenv(key)
 	if value == "" {
 		return defaultValue
 	}
 	d, err := time.ParseDuration(value)
 	if err != nil {
-		panic(fmt.Sprintf("env %q is not a valid duration: %q", key, value))
+		panic(fmt.Sprintf("env %q is not a valid duration", key))
 	}
 	return d
 }
 
-// GetEnvAsBoolWithDefault returns key parsed as bool, or defaultValue if unset.
+// MustGetEnvAsBoolWithDefault returns key parsed as bool, or defaultValue if unset.
 // Accepts the same values as strconv.ParseBool: "1", "t", "true", "0", "f", "false".
 // Panics if the variable is set but not a valid bool string.
-func GetEnvAsBoolWithDefault(key string, defaultValue bool) bool {
+func MustGetEnvAsBoolWithDefault(key string, defaultValue bool) bool {
 	value := os.Getenv(key)
 	if value == "" {
 		return defaultValue
 	}
 	b, err := strconv.ParseBool(value)
 	if err != nil {
-		panic(fmt.Sprintf("env %q is not a valid bool: %q", key, value))
+		panic(fmt.Sprintf("env %q is not a valid bool", key))
 	}
 	return b
 }
@@ -103,15 +108,21 @@ func GetEnvAsSliceWithDefault(key, sep string, defaultValue []string) []string {
 	if strings.TrimSpace(value) == "" {
 		return defaultValue
 	}
+	result := splitTrim(value, sep)
+	if len(result) == 0 {
+		return defaultValue
+	}
+	return result
+}
+
+// splitTrim splits value by sep, trims each element and drops the empty ones.
+func splitTrim(value, sep string) []string {
 	parts := strings.Split(value, sep)
 	result := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if s := strings.TrimSpace(p); s != "" {
 			result = append(result, s)
 		}
-	}
-	if len(result) == 0 {
-		return defaultValue
 	}
 	return result
 }

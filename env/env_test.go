@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juanMaAV92/go-utils/v2/env"
+	"github.com/juanMaAV92/go-utils/env"
 )
 
-func TestGetEnv(t *testing.T) {
+func TestMustGetEnv(t *testing.T) {
 	t.Run("returns value", func(t *testing.T) {
 		t.Setenv("TEST_KEY", "hello")
-		if got := env.GetEnv("TEST_KEY"); got != "hello" {
+		if got := env.MustGetEnv("TEST_KEY"); got != "hello" {
 			t.Errorf("got %q, want \"hello\"", got)
 		}
 	})
@@ -24,7 +24,7 @@ func TestGetEnv(t *testing.T) {
 				t.Error("expected panic")
 			}
 		}()
-		env.GetEnv("UNSET_VAR_XYZ")
+		env.MustGetEnv("UNSET_VAR_XYZ")
 	})
 
 	t.Run("panics when blank", func(t *testing.T) {
@@ -34,8 +34,38 @@ func TestGetEnv(t *testing.T) {
 				t.Error("expected panic for blank value")
 			}
 		}()
-		env.GetEnv("BLANK_VAR")
+		env.MustGetEnv("BLANK_VAR")
 	})
+}
+
+func TestGetEnv_EmptyWhenMissing(t *testing.T) {
+	t.Setenv("SET", "hello")
+	t.Setenv("BLANK", "   ")
+	for key, want := range map[string]string{"SET": "hello", "BLANK": "", "UNSET_VAR_XYZ": ""} {
+		if got := env.GetEnv(key); got != want {
+			t.Errorf("GetEnv(%s) = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestMust_PanicNeverContainsValue(t *testing.T) {
+	const secret = "s3cr3t-value"
+	t.Setenv("V", secret)
+	for name, fn := range map[string]func(){
+		"int":      func() { env.MustGetEnvAsIntWithDefault("V", 0) },
+		"duration": func() { env.MustGetEnvAsDurationWithDefault("V", 0) },
+		"bool":     func() { env.MustGetEnvAsBoolWithDefault("V", false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				msg := fmt.Sprint(recover())
+				if !strings.Contains(msg, `"V"`) || strings.Contains(msg, secret) {
+					t.Errorf("unexpected panic message: %s", msg)
+				}
+			}()
+			fn()
+		})
+	}
 }
 
 func TestGetEnvWithDefault(t *testing.T) {
@@ -70,17 +100,17 @@ func TestGetEnvironment(t *testing.T) {
 	})
 }
 
-func TestGetEnvAsIntWithDefault(t *testing.T) {
+func TestMustGetEnvAsIntWithDefault(t *testing.T) {
 	t.Run("returns parsed int", func(t *testing.T) {
 		t.Setenv("N", "42")
-		if got := env.GetEnvAsIntWithDefault("N", 0); got != 42 {
+		if got := env.MustGetEnvAsIntWithDefault("N", 0); got != 42 {
 			t.Errorf("got %d, want 42", got)
 		}
 	})
 
 	t.Run("returns default when unset", func(t *testing.T) {
 		_ = os.Unsetenv("N")
-		if got := env.GetEnvAsIntWithDefault("N", 99); got != 99 {
+		if got := env.MustGetEnvAsIntWithDefault("N", 99); got != 99 {
 			t.Errorf("got %d, want 99", got)
 		}
 	})
@@ -92,21 +122,21 @@ func TestGetEnvAsIntWithDefault(t *testing.T) {
 				t.Error("expected panic")
 			}
 		}()
-		env.GetEnvAsIntWithDefault("N", 0)
+		env.MustGetEnvAsIntWithDefault("N", 0)
 	})
 }
 
-func TestGetEnvAsDurationWithDefault(t *testing.T) {
+func TestMustGetEnvAsDurationWithDefault(t *testing.T) {
 	t.Run("returns parsed duration", func(t *testing.T) {
 		t.Setenv("D", "5m")
-		if got := env.GetEnvAsDurationWithDefault("D", time.Second); got != 5*time.Minute {
+		if got := env.MustGetEnvAsDurationWithDefault("D", time.Second); got != 5*time.Minute {
 			t.Errorf("got %v, want 5m", got)
 		}
 	})
 
 	t.Run("returns default when unset", func(t *testing.T) {
 		_ = os.Unsetenv("D")
-		if got := env.GetEnvAsDurationWithDefault("D", 30*time.Second); got != 30*time.Second {
+		if got := env.MustGetEnvAsDurationWithDefault("D", 30*time.Second); got != 30*time.Second {
 			t.Errorf("got %v, want 30s", got)
 		}
 	})
@@ -118,7 +148,7 @@ func TestGetEnvAsDurationWithDefault(t *testing.T) {
 				t.Error("expected panic")
 			}
 		}()
-		env.GetEnvAsDurationWithDefault("D", time.Second)
+		env.MustGetEnvAsDurationWithDefault("D", time.Second)
 	})
 }
 
@@ -207,7 +237,7 @@ func TestGetEnvAsSliceWithDefault(t *testing.T) {
 	})
 }
 
-func TestGetEnvAsBoolWithDefault(t *testing.T) {
+func TestMustGetEnvAsBoolWithDefault(t *testing.T) {
 	cases := []struct {
 		val  string
 		want bool
@@ -222,7 +252,7 @@ func TestGetEnvAsBoolWithDefault(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.val, func(t *testing.T) {
 			t.Setenv("B", c.val)
-			if got := env.GetEnvAsBoolWithDefault("B", !c.want); got != c.want {
+			if got := env.MustGetEnvAsBoolWithDefault("B", !c.want); got != c.want {
 				t.Errorf("val %q: got %v, want %v", c.val, got, c.want)
 			}
 		})
@@ -230,7 +260,7 @@ func TestGetEnvAsBoolWithDefault(t *testing.T) {
 
 	t.Run("returns default when unset", func(t *testing.T) {
 		_ = os.Unsetenv("B")
-		if got := env.GetEnvAsBoolWithDefault("B", true); got != true {
+		if got := env.MustGetEnvAsBoolWithDefault("B", true); got != true {
 			t.Error("expected default true")
 		}
 	})
@@ -242,6 +272,6 @@ func TestGetEnvAsBoolWithDefault(t *testing.T) {
 				t.Error("expected panic")
 			}
 		}()
-		env.GetEnvAsBoolWithDefault("B", false)
+		env.MustGetEnvAsBoolWithDefault("B", false)
 	})
 }

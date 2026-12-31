@@ -1,7 +1,11 @@
 package errors
 
 import (
+	"encoding/json"
+	stderrors "errors"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -84,6 +88,8 @@ func TestAllPredefinedHaveCorrectStatusCodes(t *testing.T) {
 		{"TooManyRequests", ErrTooManyRequests(), http.StatusTooManyRequests},
 		{"RequestEntityTooLarge", ErrRequestEntityTooLarge(), http.StatusRequestEntityTooLarge},
 		{"UnsupportedMediaType", ErrUnsupportedMediaType(), http.StatusUnsupportedMediaType},
+		{"Conflict", ErrConflict(), http.StatusConflict},
+		{"Unprocessable", ErrUnprocessable(), http.StatusUnprocessableEntity},
 		{"InternalServer", ErrInternalServer(), http.StatusInternalServerError},
 		{"BadGateway", ErrBadGateway(), http.StatusBadGateway},
 		{"ServiceUnavailable", ErrServiceUnavailable(), http.StatusServiceUnavailable},
@@ -100,5 +106,79 @@ func TestAllPredefinedHaveCorrectStatusCodes(t *testing.T) {
 				t.Errorf("%s: Messages is empty", c.name)
 			}
 		})
+	}
+}
+
+func TestWithCause_KeepsCause(t *testing.T) {
+	original := ErrInternalServer()
+	err := original.WithCause(io.EOF)
+	if !stderrors.Is(err, io.EOF) {
+		t.Error("errors.Is should find the cause")
+	}
+	if original.Unwrap() != nil {
+		t.Error("WithCause should not modify the original")
+	}
+}
+
+func TestWithCause_NeverInJSON(t *testing.T) {
+	b, err := json.Marshal(ErrInternalServer().WithCause(stderrors.New("dsn secreto")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"code":"INTERNAL_ERROR","messages":["internal server error"]}`; string(b) != want {
+		t.Errorf("got %s, want %s", b, want)
+	}
+}
+
+func TestError_IncludesCause(t *testing.T) {
+	const base = "HTTP_STATUS=404 CODE=NOT_FOUND MESSAGES=[not found]"
+	if got := ErrNotFound().Error(); got != base {
+		t.Errorf("without cause: got %q", got)
+	}
+	if got := ErrNotFound().WithCause(io.EOF).Error(); got != base+" CAUSE=EOF" {
+		t.Errorf("with cause: got %q", got)
+	}
+}
+
+func TestWithMessage_KeepsCause(t *testing.T) {
+	err := ErrInternalServer().WithCause(io.EOF)
+	if !stderrors.Is(err.WithMessage("x"), io.EOF) || !stderrors.Is(err.WithMessages([]string{"x"}), io.EOF) {
+		t.Error("the cause was lost")
+	}
+}
+
+func TestNewCodes(t *testing.T) {
+	if e := ErrConflict(); e.Code != "CONFLICT" || !strings.Contains(e.Messages[0], "conflict") {
+		t.Errorf("got %+v", e)
+	}
+	if e := ErrUnprocessable(); e.Code != "UNPROCESSABLE_ENTITY" || e.Messages[0] != "unprocessable entity" {
+		t.Errorf("got %+v", e)
+	}
+}
+
+// The codes are part of the API that clients see: they must not change.
+func TestCodesAreStable(t *testing.T) {
+	for want, err := range map[string]*ErrorResponse{
+		"BAD_REQUEST":              ErrBadRequest(),
+		"UNAUTHORIZED":             ErrUnauthorized(),
+		"FORBIDDEN":                ErrForbidden(),
+		"NOT_FOUND":                ErrNotFound(),
+		"METHOD_NOT_ALLOWED":       ErrMethodNotAllowed(),
+		"REQUEST_TIMEOUT":          ErrRequestTimeout(),
+		"CONFLICT":                 ErrConflict(),
+		"REQUEST_ENTITY_TOO_LARGE": ErrRequestEntityTooLarge(),
+		"UNSUPPORTED_MEDIA_TYPE":   ErrUnsupportedMediaType(),
+		"UNPROCESSABLE_ENTITY":     ErrUnprocessable(),
+		"TOO_MANY_REQUESTS":        ErrTooManyRequests(),
+		"INTERNAL_ERROR":           ErrInternalServer(),
+		"BAD_GATEWAY":              ErrBadGateway(),
+		"SERVICE_UNAVAILABLE":      ErrServiceUnavailable(),
+	} {
+		if err.ErrorCode() != want || err.ErrorHTTPCode() != err.HttpCode || len(err.ErrorMessages()) != 1 {
+			t.Errorf("got %+v, want code %s", err, want)
+		}
+	}
+	if ValidationErrorCode != "VALIDATION_ERROR" || InvalidRequestCode != "INVALID_REQUEST" {
+		t.Errorf("got %s, %s", ValidationErrorCode, InvalidRequestCode)
 	}
 }

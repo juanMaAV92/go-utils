@@ -1,59 +1,13 @@
 # pointers
 
-Generic helpers for working with pointer types.
+Ayudas para trabajar con punteros.
 
-## Functions
+| Función | Resultado |
+|---|---|
+| `Value(p)` | El valor, o el cero de su tipo si `p` es `nil` |
+| `FirstNonNil(a, b, c)` | El primer puntero que no es `nil`, o `nil` |
+| `FirstNonNilOrEmptyString(a, b)` | El primero que no es `nil` ni apunta a `""`, o `nil` |
+| `StringPtr(s)` | Un puntero a `s`, o `nil` si está vacío |
+| `StringValue(p)` | El texto, o `""` si `p` es `nil` |
 
-```go
-func Pointer[T any](v T) *T
-```
-Returns a pointer to `v`. Works for any type.
-
-```go
-func Value[T any](p *T) T
-```
-Dereferences `p`. Returns the zero value of `T` if `p` is nil.
-
-```go
-func FirstNonNil[T any](values ...*T) *T
-```
-Returns the first non-nil pointer. Returns nil if all are nil.
-
-```go
-func FirstNonNilOrEmptyString(values ...*string) *string
-```
-Returns the first pointer that is non-nil and points to a non-empty string.
-
-```go
-func StringPtr(s string) *string
-```
-Returns a pointer to `s`, or nil if `s == ""`.
-
-```go
-func StringValue(s *string) string
-```
-Dereferences `s`. Returns `""` if nil.
-
-## Usage
-
-```go
-import "github.com/juanMaAV92/go-utils/pointers"
-
-p := pointers.Pointer(42)             // *int
-s := pointers.Pointer("hello")        // *string
-
-n := pointers.Value(p)                // 42
-z := pointers.Value[int](nil)         // 0
-
-first := pointers.FirstNonNil(a, b, c)
-str   := pointers.FirstNonNilOrEmptyString(x, y, z)
-
-ptr := pointers.StringPtr("value")    // *string, nil if ""
-val := pointers.StringValue(ptr)      // string, "" if nil
-```
-
-## Notes
-
-- `Value` is the generic equivalent of `StringValue` for any type.
-- `StringPtr`/`StringValue` are convenience wrappers for the common string case.
-- No external dependencies.
+`Pointer(v)` ya no existe: desde Go 1.26 se escribe `new(v)`, por ejemplo `new(42)` o `new("hola")`.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/juanMaAV92/go-utils/v2/httpclient"
+	"github.com/juanMaAV92/go-utils/httpclient"
 )
 
 type contextIdentityKey struct{}

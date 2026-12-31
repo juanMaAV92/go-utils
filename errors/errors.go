@@ -7,10 +7,12 @@ import (
 
 // ErrorResponse is a structured HTTP error that implements the error interface.
 // HttpCode is excluded from JSON — it is used to set the response status code.
+// The cause is internal: it shows up in Error(), for the log, but never in the JSON.
 type ErrorResponse struct {
 	Code     string   `json:"code"`
 	Messages []string `json:"messages,omitempty"`
 	HttpCode int      `json:"-"`
+	cause    error
 }
 
 // New creates a custom ErrorResponse.
@@ -23,29 +25,37 @@ func New(httpCode int, code string, messages []string) *ErrorResponse {
 }
 
 func (e *ErrorResponse) Error() string {
-	return fmt.Sprintf("HTTP_STATUS=%d CODE=%s MESSAGES=%v", e.HttpCode, e.Code, e.Messages)
+	s := fmt.Sprintf("HTTP_STATUS=%d CODE=%s MESSAGES=%v", e.HttpCode, e.Code, e.Messages)
+	if e.cause != nil {
+		s += " CAUSE=" + e.cause.Error()
+	}
+	return s
 }
+
+// Unwrap returns the cause, so errors.Is and errors.As can reach it.
+func (e *ErrorResponse) Unwrap() error { return e.cause }
 
 func (e *ErrorResponse) ErrorCode() string       { return e.Code }
 func (e *ErrorResponse) ErrorMessages() []string { return e.Messages }
 func (e *ErrorResponse) ErrorHTTPCode() int      { return e.HttpCode }
 
+// WithCause returns a copy of e that wraps err. The client never sees it.
+func (e *ErrorResponse) WithCause(err error) *ErrorResponse {
+	c := *e
+	c.cause = err
+	return &c
+}
+
 // WithMessage returns a copy of e with Messages replaced by a single message.
 func (e *ErrorResponse) WithMessage(msg string) *ErrorResponse {
-	return &ErrorResponse{
-		HttpCode: e.HttpCode,
-		Code:     e.Code,
-		Messages: []string{msg},
-	}
+	return e.WithMessages([]string{msg})
 }
 
 // WithMessages returns a copy of e with Messages replaced.
 func (e *ErrorResponse) WithMessages(msgs []string) *ErrorResponse {
-	return &ErrorResponse{
-		HttpCode: e.HttpCode,
-		Code:     e.Code,
-		Messages: msgs,
-	}
+	c := *e
+	c.Messages = msgs
+	return &c
 }
 
 // Predefined constructors — each call returns a fresh *ErrorResponse.
@@ -72,6 +82,14 @@ func ErrMethodNotAllowed(messages ...string) *ErrorResponse {
 
 func ErrRequestTimeout(messages ...string) *ErrorResponse {
 	return &ErrorResponse{HttpCode: http.StatusRequestTimeout, Code: StatusRequestTimeoutCode, Messages: defaultMessages(messages, "request timeout")}
+}
+
+func ErrConflict(messages ...string) *ErrorResponse {
+	return &ErrorResponse{HttpCode: http.StatusConflict, Code: StatusConflictCode, Messages: defaultMessages(messages, "conflict")}
+}
+
+func ErrUnprocessable(messages ...string) *ErrorResponse {
+	return &ErrorResponse{HttpCode: http.StatusUnprocessableEntity, Code: StatusUnprocessableEntityCode, Messages: defaultMessages(messages, "unprocessable entity")}
 }
 
 func ErrTooManyRequests(messages ...string) *ErrorResponse {

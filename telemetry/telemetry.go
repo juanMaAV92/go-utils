@@ -31,6 +31,10 @@ type Config struct {
 	// SampleRate controls the fraction of traces to export (0.0–1.0).
 	// Defaults to 1.0 (sample everything) when zero.
 	SampleRate float64
+
+	// ExporterOptions are extra options for the OTLP exporter, such as headers for
+	// authentication. They apply after Endpoint and Insecure, and only if Endpoint is set.
+	ExporterOptions []otlptracegrpc.Option
 }
 
 // InitTelemetry initializes the OTel tracer provider and registers it globally.
@@ -90,6 +94,7 @@ func buildExporter(ctx context.Context, cfg Config) (sdktrace.SpanExporter, erro
 	if cfg.Insecure {
 		opts = append(opts, otlptracegrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	}
+	opts = append(opts, cfg.ExporterOptions...)
 	exp, err := otlptracegrpc.New(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create OTLP trace exporter: %w", err)
@@ -97,12 +102,11 @@ func buildExporter(ctx context.Context, cfg Config) (sdktrace.SpanExporter, erro
 	return exp, nil
 }
 
+// resolveSampler is ParentBased at every rate: it honors the decision that comes in
+// the traceparent instead of rolling again per service, which would split traces.
 func resolveSampler(rate float64) sdktrace.Sampler {
-	if rate <= 0 || rate >= 1.0 {
-		return sdktrace.AlwaysSample()
+	if rate <= 0 || rate >= 1 {
+		return sdktrace.ParentBased(sdktrace.AlwaysSample())
 	}
-	// ParentBased so a sampled upstream span is always kept: honors the
-	// incoming traceparent decision instead of re-rolling per service,
-	// which would split distributed traces.
 	return sdktrace.ParentBased(sdktrace.TraceIDRatioBased(rate))
 }
