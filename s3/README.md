@@ -40,7 +40,7 @@ La copia ocurre dentro de S3 y admite objetos de hasta 5 GB. Conserva los metada
 
 ## Permisos de IAM
 
-`s3:GetObject`, `s3:PutObject` y `s3:DeleteObject`, según lo que uses. Copiar pide leer el origen y escribir el destino; si el objeto tiene etiquetas, también `s3:GetObjectTagging` y `s3:PutObjectTagging`.
+`s3:GetObject`, `s3:PutObject` y `s3:DeleteObject`, según lo que uses. Copiar pide leer el origen y escribir el destino.
 
 **Sin `s3:ListBucket`, S3 responde 403 y no 404 a un objeto que no existe**, y recibirás un error de acceso en lugar de `ErrObjectNotFound`.
 

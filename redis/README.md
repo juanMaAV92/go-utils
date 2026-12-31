@@ -96,7 +96,7 @@ err = cache.Publish(ctx, "orders", event)
 sub := cache.Subscribe(ctx, "orders") // ciérrala con sub.Close()
 ```
 
-Un mensaje publicado sin nadie escuchando se pierde: para entregas seguras está `messaging/sqs`. El nombre del canal no lleva `KEY_PREFIX`.
+Un mensaje publicado sin nadie escuchando se pierde: para entregas seguras está [`sqs`](../sqs/). El nombre del canal no lleva `KEY_PREFIX`.
 
 ## Límite de peticiones
 
