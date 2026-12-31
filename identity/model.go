@@ -7,7 +7,7 @@ const superAdminPermission = "all:all"
 // All fields have sensible defaults — only set what differs from the defaults.
 //
 //	identity.HeaderConfig{
-//	    Extra: []string{"X-User-Nature", "X-Tenant-ID"},
+//	    Extra: []string{"X-Tenant-ID"},
 //	}
 type HeaderConfig struct {
 	// UserCode is the header carrying the user's unique identifier.
@@ -29,7 +29,7 @@ type HeaderConfig struct {
 
 	// Extra lists additional headers to capture.
 	// Their values are stored in Identity.Attributes keyed by header name.
-	// Example: []string{"X-User-Nature", "X-Hierarchy-Path", "X-Abac-JWT"}
+	// Example: []string{"X-Tenant-ID"}
 	Extra []string
 }
 
@@ -41,7 +41,7 @@ type Identity struct {
 	Roles       []string
 	Permissions []string
 	// Attributes holds any extra headers configured via HeaderConfig.Extra,
-	// keyed by the header name (e.g. "X-User-Nature" → "INDIVIDUAL").
+	// keyed by the header name (e.g. "X-Tenant-ID" → "acme").
 	Attributes map[string]string
 }
 

@@ -4,9 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/juanMaAV92/go-utils/errors"
+	"github.com/juanMaAV92/go-utils/httpclient"
+	"github.com/juanMaAV92/go-utils/testutil"
 )
 
 // --- helpers ---
@@ -183,11 +187,11 @@ func TestGetFilteredPermissionsString(t *testing.T) {
 func TestGetAttribute(t *testing.T) {
 	id := &Identity{
 		UserCode:   "user-123",
-		Attributes: map[string]string{"X-User-Nature": "INDIVIDUAL"},
+		Attributes: map[string]string{"X-Tenant-ID": "acme"},
 	}
 	ctx := WithIdentity(context.Background(), id)
-	if got := GetAttribute(ctx, "X-User-Nature"); got != "INDIVIDUAL" {
-		t.Errorf("got %q, want INDIVIDUAL", got)
+	if got := GetAttribute(ctx, "X-Tenant-ID"); got != "acme" {
+		t.Errorf("got %q, want acme", got)
 	}
 }
 
@@ -200,190 +204,154 @@ func TestGetAttribute_Missing(t *testing.T) {
 }
 
 func TestGetAttribute_NoIdentity(t *testing.T) {
-	if got := GetAttribute(context.Background(), "X-User-Nature"); got != "" {
+	if got := GetAttribute(context.Background(), "X-Tenant-ID"); got != "" {
 		t.Errorf("expected empty string, got %q", got)
 	}
 }
 
 // --- Middleware ---
 
-func newEchoCtx(headers map[string]string) (echo.Context, *httptest.ResponseRecorder) {
-	e := echo.New()
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+// serve sends a request with headers through mw and returns the response and the
+// context that the handler received, nil if it did not run.
+func serve(mw func(http.Handler) http.Handler, headers map[string]string) (*httptest.ResponseRecorder, context.Context) {
+	var ctx context.Context
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { ctx = r.Context() }))
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	for k, v := range headers {
-		req.Header.Set(k, v)
+		r.Header.Set(k, v)
 	}
-	rec := httptest.NewRecorder()
-	return e.NewContext(req, rec), rec
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w, ctx
 }
 
 func TestMiddleware_Success(t *testing.T) {
-	c, rec := newEchoCtx(map[string]string{
+	w, ctx := serve(Middleware(HeaderConfig{}), map[string]string{
 		"X-User-Code":        "user-123",
 		"X-User-Email":       "user@example.com",
 		"X-User-Roles":       "admin, editor",
-		"X-User-Permissions": "users:read, users:write",
+		"X-User-Permissions": "users:read, ,users:write",
 	})
-
-	mw := Middleware(HeaderConfig{})
-	called := false
-	h := mw(func(c echo.Context) error {
-		called = true
-		id, ok := FromContext(c.Request().Context())
-		if !ok {
-			t.Fatal("identity not in context")
-		}
-		if id.UserCode != "user-123" {
-			t.Errorf("unexpected UserCode: %s", id.UserCode)
-		}
-		if len(id.Roles) != 2 {
-			t.Errorf("expected 2 roles, got %d", len(id.Roles))
-		}
-		if len(id.Permissions) != 2 {
-			t.Errorf("expected 2 permissions, got %d", len(id.Permissions))
-		}
-		return c.String(http.StatusOK, "ok")
-	})
-
-	if err := h(c); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if w.Code != http.StatusOK || ctx == nil {
+		t.Fatalf("got %d", w.Code)
 	}
-	if !called {
-		t.Error("handler was not called")
+	id, _ := FromContext(ctx)
+	want := &Identity{
+		UserCode: "user-123", Email: "user@example.com", Roles: []string{"admin", "editor"},
+		Permissions: []string{"users:read", "users:write"}, Attributes: map[string]string{},
 	}
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", rec.Code)
+	if !reflect.DeepEqual(id, want) {
+		t.Errorf("got %+v", id)
 	}
 }
 
-func TestMiddleware_MissingUserCode(t *testing.T) {
-	c, _ := newEchoCtx(map[string]string{})
-	mw := Middleware(HeaderConfig{})
-	h := mw(func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
-	})
-	err := h(c)
-	if err == nil {
-		t.Fatal("expected error")
+func TestMiddleware_ErrorJSON(t *testing.T) {
+	both := func(next http.Handler) http.Handler {
+		return Middleware(HeaderConfig{})(RequireCapability("users:delete")(next))
 	}
-	httpErr, ok := err.(*echo.HTTPError)
-	if !ok || httpErr.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %v", err)
+	for name, c := range map[string]struct {
+		mw      func(http.Handler) http.Handler
+		headers map[string]string
+		status  int
+		code    string
+	}{
+		"no user":                 {Middleware(HeaderConfig{}), nil, 401, errors.StatusUnauthorizedCode},
+		"blank user":              {Middleware(HeaderConfig{}), map[string]string{"X-User-Code": "  "}, 401, errors.StatusUnauthorizedCode},
+		"no permission":           {both, map[string]string{"X-User-Code": "u", "X-User-Permissions": "users:read"}, 403, errors.StatusForbiddenCode},
+		"capability, no identity": {RequireCapability("users:delete"), nil, 403, errors.StatusForbiddenCode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, ctx := serve(c.mw, c.headers)
+			if ctx != nil {
+				t.Error("the handler must not run")
+			}
+			testutil.AssertStatus(t, w, c.status)
+			testutil.AssertJSONField(t, w, "code", c.code)
+		})
 	}
 }
 
 func TestMiddleware_ExtraHeaders(t *testing.T) {
-	c, _ := newEchoCtx(map[string]string{
-		"X-User-Code":      "user-123",
-		"X-User-Nature":    "INDIVIDUAL",
-		"X-Hierarchy-Path": "/org/dept/123",
-	})
+	_, ctx := serve(Middleware(HeaderConfig{Extra: []string{"X-Tenant-ID", "X-Region"}}),
+		map[string]string{"X-User-Code": "user-123", "X-Tenant-ID": "acme", "X-Other": "x"})
+	id, _ := FromContext(ctx)
+	if !reflect.DeepEqual(id.Attributes, map[string]string{"X-Tenant-ID": "acme"}) {
+		t.Errorf("got %v", id.Attributes)
+	}
+}
 
-	mw := Middleware(HeaderConfig{
-		Extra: []string{"X-User-Nature", "X-Hierarchy-Path"},
-	})
-	h := mw(func(c echo.Context) error {
-		nature := GetAttribute(c.Request().Context(), "X-User-Nature")
-		if nature != "INDIVIDUAL" {
-			t.Errorf("expected INDIVIDUAL, got %q", nature)
+func TestGetAttribute_CaseInsensitive(t *testing.T) {
+	_, ctx := serve(Middleware(HeaderConfig{Extra: []string{"x-tenant-id"}}), map[string]string{"X-User-Code": "u", "X-Tenant-ID": "acme"})
+	for _, name := range []string{"x-tenant-id", "X-Tenant-ID", "X-Tenant-Id"} {
+		if got := GetAttribute(ctx, name); got != "acme" {
+			t.Errorf("%s: got %q", name, got)
 		}
-		path := GetAttribute(c.Request().Context(), "X-Hierarchy-Path")
-		if path != "/org/dept/123" {
-			t.Errorf("unexpected path: %q", path)
-		}
-		return c.String(http.StatusOK, "ok")
-	})
-
-	if err := h(c); err != nil {
-		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestMiddleware_CustomHeaderNames(t *testing.T) {
-	c, _ := newEchoCtx(map[string]string{
-		"Authorization-ID": "user-abc",
-		"X-Roles":          "viewer",
-	})
-
-	mw := Middleware(HeaderConfig{
-		UserCode: "Authorization-ID",
-		Roles:    "X-Roles",
-	})
-	h := mw(func(c echo.Context) error {
-		if GetUserCode(c.Request().Context()) != "user-abc" {
-			t.Errorf("unexpected UserCode")
-		}
-		if !HasRole(c.Request().Context(), "viewer") {
-			t.Errorf("expected viewer role")
-		}
-		return c.String(http.StatusOK, "ok")
-	})
-
-	if err := h(c); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	_, ctx := serve(Middleware(HeaderConfig{UserCode: "Authorization-ID", Roles: "X-Roles"}),
+		map[string]string{"Authorization-ID": "user-abc", "X-Roles": "viewer"})
+	if ctx == nil || GetUserCode(ctx) != "user-abc" || !HasRole(ctx, "viewer") {
+		t.Error("the configured headers were not used")
 	}
 }
 
 // --- RequireCapability ---
 
-func TestRequireCapability_Allowed(t *testing.T) {
-	c, rec := newEchoCtx(map[string]string{
-		"X-User-Code":        "user-123",
-		"X-User-Permissions": "users:delete",
-	})
-
-	mw := Middleware(HeaderConfig{})
-	cap := RequireCapability("users:delete")
-	h := mw(cap(func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
-	}))
-
-	if err := h(c); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", rec.Code)
+func TestRequireCapability(t *testing.T) {
+	for _, permission := range []string{"users:delete", "all:all"} {
+		mw := func(next http.Handler) http.Handler {
+			return Middleware(HeaderConfig{})(RequireCapability("users:delete")(next))
+		}
+		if w, ctx := serve(mw, map[string]string{"X-User-Code": "u", "X-User-Permissions": permission}); ctx == nil {
+			t.Errorf("%s: got %d", permission, w.Code)
+		}
 	}
 }
 
-func TestRequireCapability_Forbidden(t *testing.T) {
-	c, _ := newEchoCtx(map[string]string{
-		"X-User-Code":        "user-123",
-		"X-User-Permissions": "users:read",
-	})
+// --- ToRequestOptions ---
 
-	mw := Middleware(HeaderConfig{})
-	cap := RequireCapability("users:delete")
-	h := mw(cap(func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
+// forwarded returns the X- headers that another service receives.
+func forwarded(t *testing.T, ctx context.Context, patterns ...string) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		for k, v := range r.Header {
+			if strings.HasPrefix(k, "X-") {
+				got[k] = v[0]
+			}
+		}
 	}))
-
-	err := h(c)
-	if err == nil {
-		t.Fatal("expected 403 error")
+	defer srv.Close()
+	if _, err := httpclient.New(nil).Get(context.WithoutCancel(ctx), srv.URL, ToRequestOptions(ctx, patterns...)...); err != nil {
+		t.Fatal(err)
 	}
-	httpErr, ok := err.(*echo.HTTPError)
-	if !ok || httpErr.Code != http.StatusForbidden {
-		t.Errorf("expected 403, got %v", err)
+	return got
+}
+
+func TestToRequestOptions(t *testing.T) {
+	_, ctx := serve(Middleware(HeaderConfig{UserCode: "X-Who", Extra: []string{"X-Tenant-ID"}}), map[string]string{
+		"X-Who": "u", "X-User-Email": "a@x.com", "X-User-Roles": "admin,editor", "X-User-Permissions": "orders:read,users:read", "X-Tenant-ID": "acme",
+	})
+	want := map[string]string{
+		"X-Who": "u", "X-User-Email": "a@x.com", "X-User-Roles": "admin,editor", "X-User-Permissions": "orders:read,users:read", "X-Tenant-Id": "acme",
+	}
+	if got := forwarded(t, ctx); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	want["X-User-Permissions"] = "orders:read"
+	if got := forwarded(t, ctx, "orders:*"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if ToRequestOptions(context.Background()) != nil {
+		t.Error("without identity there is nothing to forward")
 	}
 }
 
-func TestRequireCapability_SuperAdmin(t *testing.T) {
-	c, rec := newEchoCtx(map[string]string{
-		"X-User-Code":        "admin",
-		"X-User-Permissions": "all:all",
-	})
-
-	mw := Middleware(HeaderConfig{})
-	cap := RequireCapability("anything:sensitive")
-	h := mw(cap(func(c echo.Context) error {
-		return c.String(http.StatusOK, "ok")
-	}))
-
-	if err := h(c); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", rec.Code)
+func TestToRequestOptions_SkipsEmpty(t *testing.T) {
+	ctx := WithIdentity(context.Background(), &Identity{UserCode: "u"})
+	if got := forwarded(t, ctx); !reflect.DeepEqual(got, map[string]string{"X-User-Code": "u"}) {
+		t.Errorf("got %v", got)
 	}
 }

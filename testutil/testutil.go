@@ -1,5 +1,6 @@
-// Package http provides framework-agnostic helpers for HTTP handler tests.
-package http
+// Package testutil has helpers for tests of HTTP handlers. It works with any
+// http.Handler.
+package testutil
 
 import (
 	"encoding/json"
@@ -73,7 +74,7 @@ func AssertJSONField(t *testing.T, rec *httptest.ResponseRecorder, key, want str
 func MustJSON(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		panic("testutil/http: MustJSON: " + err.Error())
+		panic("testutil: MustJSON: " + err.Error())
 	}
 	return string(b)
 }

@@ -1,3 +1,5 @@
+// Package identity carries who the user is, from the headers set by a gateway to
+// the handlers and to the next service.
 package identity
 
 import (
@@ -59,15 +61,24 @@ func GetPermissions(ctx context.Context) []string {
 }
 
 // GetAttribute returns an extra attribute from the context by header name.
-// Returns empty string if the attribute or identity is not present.
+// Upper and lower case are the same. Returns empty string if the attribute or
+// identity is not present.
 //
-//	nature := identity.GetAttribute(ctx, "X-User-Nature")
+//	tenant := identity.GetAttribute(ctx, "X-Tenant-ID")
 func GetAttribute(ctx context.Context, header string) string {
 	id, ok := FromContext(ctx)
 	if !ok {
 		return ""
 	}
-	return id.Attributes[header]
+	if v, ok := id.Attributes[header]; ok {
+		return v
+	}
+	for name, v := range id.Attributes {
+		if strings.EqualFold(name, header) {
+			return v
+		}
+	}
+	return ""
 }
 
 // HasPermission reports whether the identity in the context has the given permission.
@@ -120,7 +131,7 @@ func HasRole(ctx context.Context, roles ...string) bool {
 
 // FilterPermissions returns the permissions from context that match any of the given patterns.
 // Patterns support a trailing wildcard: "users:*" matches "users:read", "users:write", etc.
-// A superadmin ("all:all") is always included when present.
+// A superadmin ("all:all") is not included unless a pattern matches it.
 func FilterPermissions(ctx context.Context, patterns ...string) []string {
 	userPerms := GetPermissions(ctx)
 	if len(userPerms) == 0 || len(patterns) == 0 {
@@ -172,7 +183,7 @@ func GetPermissionsString(ctx context.Context) string {
 
 // ToRequestOptions returns httpclient options that propagate the identity as headers
 // to a downstream service. If permissionPatterns are provided, only matching permissions
-// are forwarded.
+// are forwarded. Empty values are not sent.
 //
 //	opts := identity.ToRequestOptions(ctx)
 //	opts := identity.ToRequestOptions(ctx, "orders:*", "inventory:*")
@@ -189,17 +200,18 @@ func ToRequestOptions(ctx context.Context, permissionPatterns ...string) []httpc
 		perms = GetFilteredPermissionsString(ctx, permissionPatterns...)
 	}
 
-	opts := []httpclient.RequestOption{
-		httpclient.WithHeader(cfg.UserCode, id.UserCode),
-		httpclient.WithHeader(cfg.Email, id.Email),
-		httpclient.WithHeader(cfg.Roles, GetRolesString(ctx)),
-		httpclient.WithHeader(cfg.Permissions, perms),
-	}
-
-	for header, value := range id.Attributes {
+	var opts []httpclient.RequestOption
+	add := func(header, value string) {
 		if value != "" {
 			opts = append(opts, httpclient.WithHeader(header, value))
 		}
+	}
+	add(cfg.UserCode, id.UserCode)
+	add(cfg.Email, id.Email)
+	add(cfg.Roles, GetRolesString(ctx))
+	add(cfg.Permissions, perms)
+	for header, value := range id.Attributes {
+		add(header, value)
 	}
 
 	return opts
