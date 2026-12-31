@@ -11,7 +11,7 @@ Librería de utilidades en Go para construir microservicios en AWS. Módulo úni
 
 > Documentación interactiva: **https://juanmaav92.github.io/go-utils**
 >
-> Ejemplo real: [go-echo-blueprint](https://github.com/juanMaAV92/go-echo-blueprint) — template de microservicio Echo con arquitectura por capas que integra base de datos (PostgreSQL), caché (Redis), mensajería (SQS/SNS), tracing distribuido, validación y middleware de identidad.
+> Ejemplo real: [go-blueprint](https://github.com/juanMaAV92/go-echo-blueprint) — plantilla de microservicio sobre `net/http` con PostgreSQL, migraciones, eventos con outbox, saga, trazas y cierre ordenado.
 
 ```bash
 go get github.com/juanMaAV92/go-utils
