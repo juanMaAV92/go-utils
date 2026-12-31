@@ -26,7 +26,8 @@ type slot struct {
 // others would get, and Redis would keep, what is not committed yet.
 //
 // An error of fn is returned as it is and nothing is stored. If what is stored cannot be
-// read as a T, it is computed and stored again.
+// read as a T, it is computed and stored again. With WithNX, what another process stored
+// meanwhile is not replaced: it is the answer, unless it cannot be read as a T.
 func GetOrSet[T any](ctx context.Context, s Store, key string, fn func(ctx context.Context) (T, error), opts ...SetOption) (T, error) {
 	var zero T
 	c := s.cache()
@@ -84,6 +85,12 @@ func GetOrSet[T any](ctx context.Context, s Store, key string, fn func(ctx conte
 			if err != nil && o.source {
 				c.warn(ctx, "get_or_set", "what another process stored could not be read", err)
 				return text, nil
+			}
+			if err == nil {
+				if _, bad := decode[T](theirs); bad != nil {
+					c.warn(ctx, "get_or_set", "what another process stored cannot be read as this type", bad)
+					return text, nil
+				}
 			}
 			return theirs, c.report(ctx, "get", err)
 		case o.source:

@@ -325,6 +325,27 @@ func TestGetOrSet_NX(t *testing.T) {
 	}
 }
 
+func TestGetOrSet_NXCorrupt(t *testing.T) {
+	c, log := open(t)
+	for name, s := range map[string]interface {
+		Store
+		Set(ctx context.Context, key string, value any, opts ...SetOption) error
+	}{"cache": c, "group": c.Group("g")} {
+		got, err := GetOrSet(t.Context(), s, "k", func(ctx context.Context) (user, error) {
+			return user{Name: "ana"}, s.Set(ctx, "k", "hunter2") // another version of the service is faster
+		}, WithNX())
+		if err != nil || got.Name != "ana" {
+			t.Errorf("%s: got %v, %v", name, got, err)
+		}
+		if theirs, err := Get[string](t.Context(), s, "k"); err != nil || theirs != "hunter2" {
+			t.Errorf("%s: it was replaced: %v, %v", name, theirs, err)
+		}
+	}
+	if len(log.Entries(logger.WarningLevel)) != 2 || strings.Contains(log.Text(), "hunter2") {
+		t.Errorf("got %s", log.Text())
+	}
+}
+
 // failAfter makes Redis fail from the moment in which a command with that text ends.
 type failAfter struct {
 	text   string
