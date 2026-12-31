@@ -3,7 +3,7 @@
 [![CI](https://github.com/juanMaAV92/go-utils/actions/workflows/ci.yml/badge.svg)](https://github.com/juanMaAV92/go-utils/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/juanMaAV92/go-utils?color=6ee7a8&label=release)](https://github.com/juanMaAV92/go-utils/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/juanMaAV92/go-utils.svg)](https://pkg.go.dev/github.com/juanMaAV92/go-utils)
-![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-juanmaav92.github.io-6ee7a8)](https://juanmaav92.github.io/go-utils)
 
@@ -25,19 +25,18 @@ Requiere Go 1.26+.
 
 ---
 
-## v2.0.0
+## v0.8 (en desarrollo)
 
-La v2 se publicó con la ruta terminada en `/v2`; desde la 0.8 el módulo vuelve a la ruta sin sufijo. Lo más destacado de esa versión:
+> La 0.8 todavía no tiene tag: `go get` instala la última versión publicada, no lo que describe esta rama. La API puede cambiar hasta que salga.
 
-- **logger** — los IDs de OTel `trace_id`/`span_id` ahora se inyectan correctamente en cada línea de log (se corregió un bug donde se omitían silenciosamente debido a la envoltura del handler).
-- **telemetry** — el muestreo fraccional es `ParentBased`, por lo que se respetan las decisiones de muestreo tomadas aguas arriba (upstream) entre servicios.
-- **security/jwt** — la validación ahora obliga a usar exclusivamente RS256, exige la presencia de `exp` y valida el emisor (`iss`).
-- **httpclient** — se deshabilitó el logueo de los cuerpos de request/response para evitar la fuga accidental de credenciales y tokens.
-- **cache/redis** — `WithKeepTTL` funciona correctamente (antes causaba un error de sintaxis garantizado); `AddToSet` ahora rechaza las opciones no soportadas.
-- **messaging/scheduler** — `UpdateSchedule` ya no vuelve a habilitar schedules que estaban pausados; la zona horaria se aplica de forma correcta y se eliminó el campo no funcional `Tags` a favor de un flag `Disabled`.
-- **messaging/sqs/consumer** — se implementó backoff de sondeo (poll) ante errores, un vaciado gradual (graceful drain) al apagar (evitando entregas duplicadas) y límites de AWS aplicados a `MaxMessages`/`WaitTimeSeconds`.
-- **database/postgresql** — los errores ahora envuelven su causa original (permitiendo usar `errors.Is`); se añadió configuración independiente para `MaxIdleConns` y se aumentó el tamaño por defecto del pool de conexiones.
-- **middleware/identity** — la propagación de permisos con scope específico ya no filtra el comodín general `all:all`.
+El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-utils/v2`. Lo que cambia en el núcleo:
+
+- **redact** (nuevo) — oculta credenciales en textos, structs y cuerpos JSON. El `logger` lo aplica a cada línea.
+- **retry**, **saga** y **pagination** (nuevos) — reintentos con espera creciente, pasos con compensación y paginación por página o por cursor.
+- **env** — `Load[T]` llena un struct desde las variables de entorno y reporta todos los errores juntos.
+- **errors** — `WithCause` conserva el error original para los logs sin mostrarlo al cliente.
+- **telemetry** — el muestreo siempre respeta la decisión del servicio que llama.
+- **pointers** — se retiró `Pointer`: Go 1.26 permite `new(valor)`.
 
 ---
 
@@ -50,9 +49,13 @@ La v2 se publicó con la ruta terminada en `/v2`; desde la 0.8 el módulo vuelve
 | [`env`](env/) | Parseo de variables de entorno con conversión de tipos y valores seguros por defecto |
 | [`errors`](errors/) | Respuestas estructuradas de error HTTP; `errors/echo` para el handler de errores de Echo |
 | [`logger`](logger/) | Logger estructurado basado en `log/slog` con inyección automática de trazas/spans de OTel |
+| [`redact`](redact/) | Oculta credenciales en textos, structs y cuerpos JSON |
+| [`retry`](retry/) | Reintentos con espera creciente, variación aleatoria y respeto del contexto |
+| [`saga`](saga/) | Pasos con compensación en orden inverso cuando algo falla |
+| [`pagination`](pagination/) | Paginación por página o por cursor, con límites y respuesta genérica |
 | [`telemetry`](telemetry/) | Inicialización del SDK de OpenTelemetry (exportador OTLP, sampler y recurso base) |
 | [`validator`](validator/) | Wrapper de `go-playground/validator` que retorna respuestas estructuradas de error |
-| [`pointers`](pointers/) | Helpers genéricos para punteros (`Pointer[T]`, `Value[T]`, `FirstNonNil`) |
+| [`pointers`](pointers/) | Helpers genéricos para punteros (`Value[T]`, `FirstNonNil`) |
 | [`timeutil`](timeutil/) | Utilidades para formateo de fechas y conversión a punteros |
 | [`httpclient`](httpclient/) | Cliente HTTP (Resty) con propagación de trazas OTel y políticas de reintento |
 | [`security/jwt`](security/jwt/) | Generación y validación de tokens JWT RS256 con claims genéricos |

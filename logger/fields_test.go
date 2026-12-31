@@ -176,3 +176,23 @@ func TestFatal_LogsAndExits(t *testing.T) {
 		t.Errorf("exit code = %d, want 1", code)
 	}
 }
+
+func TestLevels(t *testing.T) {
+	for i, level := range []Level{ErrorLevel, WarningLevel, InfoLevel, DebugLevel} {
+		var buf bytes.Buffer
+		l := newTestLogger(&buf, WithLevel(level))
+		l.Error(ctx, "s", "m")
+		l.Warning(ctx, "s", "m")
+		l.Info(ctx, "s", "m")
+		l.Debug(ctx, "s", "m")
+		if n := strings.Count(buf.String(), "\n"); n != i+1 {
+			t.Errorf("level %d wrote %d lines, want %d", level, n, i+1)
+		}
+	}
+}
+
+func TestNew(t *testing.T) {
+	if New("svc", "production") == nil {
+		t.Error("New returned nil")
+	}
+}

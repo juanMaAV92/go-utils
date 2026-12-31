@@ -155,3 +155,30 @@ func TestNewCodes(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 }
+
+// The codes are part of the API that clients see: they must not change.
+func TestCodesAreStable(t *testing.T) {
+	for want, err := range map[string]*ErrorResponse{
+		"BAD_REQUEST":              ErrBadRequest(),
+		"UNAUTHORIZED":             ErrUnauthorized(),
+		"FORBIDDEN":                ErrForbidden(),
+		"NOT_FOUND":                ErrNotFound(),
+		"METHOD_NOT_ALLOWED":       ErrMethodNotAllowed(),
+		"REQUEST_TIMEOUT":          ErrRequestTimeout(),
+		"CONFLICT":                 ErrConflict(),
+		"REQUEST_ENTITY_TOO_LARGE": ErrRequestEntityTooLarge(),
+		"UNSUPPORTED_MEDIA_TYPE":   ErrUnsupportedMediaType(),
+		"UNPROCESSABLE_ENTITY":     ErrUnprocessable(),
+		"TOO_MANY_REQUESTS":        ErrTooManyRequests(),
+		"INTERNAL_ERROR":           ErrInternalServer(),
+		"BAD_GATEWAY":              ErrBadGateway(),
+		"SERVICE_UNAVAILABLE":      ErrServiceUnavailable(),
+	} {
+		if err.ErrorCode() != want || err.ErrorHTTPCode() != err.HttpCode || len(err.ErrorMessages()) != 1 {
+			t.Errorf("got %+v, want code %s", err, want)
+		}
+	}
+	if ValidationErrorCode != "VALIDATION_ERROR" || InvalidRequestCode != "INVALID_REQUEST" {
+		t.Errorf("got %s, %s", ValidationErrorCode, InvalidRequestCode)
+	}
+}
