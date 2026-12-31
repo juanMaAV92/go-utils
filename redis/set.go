@@ -18,11 +18,11 @@ func (c *Cache) AddToSet(ctx context.Context, key string, members []string, opts
 	if len(members) == 0 {
 		return errNoMembers
 	}
-	o, err := newSetOptions(opts...)
+	o, err := setOnly(opts)
 	if err != nil {
 		return err
 	}
-	if o.nx || o.xx || o.keepTTL {
+	if o.nx || o.xx || o.keepTTL || o.jitter != 0 {
 		return errors.New("redis: AddToSet takes only WithTTL and WithPersist")
 	}
 	key = c.Key(key)

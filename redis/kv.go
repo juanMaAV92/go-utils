@@ -16,6 +16,8 @@ var errNoKey = errors.New("redis: a key is required")
 // Store is where Get and GetOrSet look: a *Cache or a *Group.
 type Store interface {
 	get(ctx context.Context, key string, o getOptions) (string, error)
+	lookup(ctx context.Context, key string) (slot, string, error)
+	check(key string, o setOptions) error
 	cache() *Cache
 }
 
@@ -25,8 +27,8 @@ func (c *Cache) cache() *Cache { return c }
 // something else, ErrCorrupt.
 func Get[T any](ctx context.Context, s Store, key string, opts ...GetOption) (T, error) {
 	var zero T
-	if key == "" {
-		return zero, errNoKey
+	if err := s.check(key, setOptions{}); err != nil {
+		return zero, err
 	}
 	var o getOptions
 	for _, opt := range opts {
@@ -37,17 +39,15 @@ func Get[T any](ctx context.Context, s Store, key string, opts ...GetOption) (T,
 		return zero, err
 	}
 	out, err := decode[T](stored)
-	if log := s.cache().log; err != nil && log != nil {
-		log.Error(ctx, "redis.get", err.Error())
-	}
-	return out, err
+	return out, s.cache().report(ctx, "get", err)
 }
 
 func (c *Cache) get(ctx context.Context, key string, o getOptions) (string, error) {
-	return c.read(ctx, c.Key(key), o)
+	stored, err := c.read(ctx, c.Key(key), o)
+	return stored, c.report(ctx, "get", err)
 }
 
-// read takes the full name of a key.
+// read takes the full name of a key. It does not log.
 func (c *Cache) read(ctx context.Context, key string, o getOptions) (string, error) {
 	var cmd *goredis.StringCmd
 	var err error
@@ -61,26 +61,26 @@ func (c *Cache) read(ctx context.Context, key string, o getOptions) (string, err
 	if errors.Is(err, goredis.Nil) {
 		return "", ErrKeyNotFound
 	}
-	return cmd.Val(), c.fail(ctx, "get", err)
+	return cmd.Val(), translate(ctx, "get", err)
 }
 
 // Set stores value: strings and bytes as they are, and the rest as JSON.
 func (c *Cache) Set(ctx context.Context, key string, value any, opts ...SetOption) error {
-	if key == "" {
-		return errNoKey
-	}
-	o, err := newSetOptions(opts...)
+	o, err := setOnly(opts)
 	if err != nil {
+		return err
+	}
+	if err := c.check(key, o); err != nil {
 		return err
 	}
 	stored, err := encode(value)
 	if err != nil {
 		return err
 	}
-	return c.write(ctx, c.Key(key), stored, o)
+	return c.report(ctx, "set", c.write(ctx, c.Key(key), stored, o))
 }
 
-// write takes the full name of a key.
+// write takes the full name of a key. It does not log.
 func (c *Cache) write(ctx context.Context, key string, stored any, o setOptions) error {
 	cmd := goredis.NewStatusCmd(ctx, setArgs(key, stored, o)...)
 	var err error
@@ -92,7 +92,7 @@ func (c *Cache) write(ctx context.Context, key string, stored any, o setOptions)
 	if errors.Is(err, goredis.Nil) {
 		return ErrKeyNotSet
 	}
-	return c.fail(ctx, "set", err)
+	return translate(ctx, "set", err)
 }
 
 func setArgs(key string, stored any, o setOptions) []any {

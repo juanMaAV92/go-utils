@@ -32,18 +32,6 @@ const unusedMark = 10 * time.Minute
 
 var errNoGroup = errors.New("redis: a group needs a name")
 
-func (g *Group) check(keys ...string) error {
-	if g.name == "" {
-		return errNoGroup
-	}
-	for _, k := range keys {
-		if k == "" {
-			return errNoKey
-		}
-	}
-	return nil
-}
-
 func (g *Group) cache() *Cache { return g.c }
 
 // data is what goes before the mark in the name of the keys of any group.
@@ -97,32 +85,25 @@ return n
 `)
 
 func (g *Group) get(ctx context.Context, key string, o getOptions) (string, error) {
-	if err := g.check(key); err != nil {
-		return "", err
-	}
 	_, stored, err := g.read(ctx, key, "", o)
-	return stored, err
+	return stored, g.c.report(ctx, "get", err)
 }
 
 // read returns the mark of the group and the value of key. If there is no mark and
-// newMark is not empty, that one is set.
+// newMark is not empty, that one is set. It does not log.
 func (g *Group) read(ctx context.Context, key, newMark string, o getOptions) (mark, stored string, err error) {
 	keys, args := []string{g.mark}, []any{g.data(), key, newMark, unusedMark.Milliseconds(), ""}
-	var cmd *goredis.Cmd
+	run := g.c.RunRepeatable
 	if o.remove {
-		args[4] = "del"
-		cmd = g.c.RunScript(ctx, readGroup, keys, args...)
-		err = maybeApplied(cmd.Err())
-	} else {
-		cmd = g.c.RunRepeatable(ctx, readGroup, keys, args...)
-		err = cmd.Err()
+		args[4], run = "del", g.c.RunScript
 	}
-	if err != nil {
-		return "", "", g.c.fail(ctx, "get", err)
+	cmd := run(ctx, readGroup, keys, args...)
+	if err := cmd.Err(); err != nil {
+		return "", "", err
 	}
 	answer, _ := cmd.Val().([]any)
 	if len(answer) != 2 {
-		return "", "", g.c.fail(ctx, "get", errors.New("the script gave an unexpected answer"))
+		return "", "", errors.New("redis: get: the script gave an unexpected answer")
 	}
 	mark, _ = answer[0].(string)
 	stored, found := answer[1].(string)
@@ -136,25 +117,23 @@ func (g *Group) read(ctx context.Context, key, newMark string, o getOptions) (ma
 // error. If value was read before an Invalidate and written after it, it stays: GetOrSet
 // has no such problem.
 func (g *Group) Set(ctx context.Context, key string, value any, opts ...SetOption) error {
-	if err := g.check(key); err != nil {
+	o, err := setOnly(opts)
+	if err != nil {
 		return err
 	}
-	o, err := newSetOptions(opts...)
-	if err != nil {
+	if err := g.check(key, o); err != nil {
 		return err
 	}
 	stored, err := encode(value)
 	if err != nil {
 		return err
 	}
-	return g.write(ctx, key, stored, o, "")
+	return g.c.report(ctx, "set", g.write(ctx, key, stored, o, ""))
 }
 
-// write writes only if the mark of the group is onlyMark, or any if that is empty.
+// write writes only if the mark of the group is onlyMark, or any if that is empty. It
+// does not log.
 func (g *Group) write(ctx context.Context, key string, stored any, o setOptions, onlyMark string) error {
-	if o.persist {
-		return errors.New("redis: a key of a group has to expire")
-	}
 	mode, keep := "", ""
 	switch {
 	case o.nx:
@@ -166,17 +145,13 @@ func (g *Group) write(ctx context.Context, key string, stored any, o setOptions,
 		keep = "keepttl"
 	}
 	args := []any{g.data(), key, stored, o.ttl.Milliseconds(), mode, keep, rand.Text(), onlyMark}
-	var cmd *goredis.Cmd
-	var err error
-	if mode != "" {
-		cmd = g.c.RunScript(ctx, writeGroup, []string{g.mark}, args...)
-		err = maybeApplied(cmd.Err())
-	} else {
-		cmd = g.c.RunRepeatable(ctx, writeGroup, []string{g.mark}, args...)
-		err = cmd.Err()
+	run := g.c.RunRepeatable
+	if mode != "" { // the second time, the answer would be about our own write
+		run = g.c.RunScript
 	}
-	if err != nil {
-		return g.c.fail(ctx, "set", err)
+	cmd := run(ctx, writeGroup, []string{g.mark}, args...)
+	if err := cmd.Err(); err != nil {
+		return err
 	}
 	if n, _ := cmd.Int(); n == 0 {
 		return ErrKeyNotSet
@@ -186,20 +161,23 @@ func (g *Group) write(ctx context.Context, key string, stored any, o setOptions,
 
 // Delete removes keys of the group and returns how many of them existed.
 func (g *Group) Delete(ctx context.Context, keys ...string) (int64, error) {
-	if err := g.check(); err != nil || len(keys) == 0 {
-		return 0, err
+	if g.name == "" {
+		return 0, errNoGroup
+	}
+	if len(keys) == 0 {
+		return 0, nil
 	}
 	args := make([]any, 0, len(keys)+1)
 	args = append(append(args, g.data()), toAny(keys)...)
 	n, err := g.c.RunRepeatable(ctx, deleteGroup, []string{g.mark}, args...).Int64()
-	return n, g.c.fail(ctx, "delete", err)
+	return n, g.c.report(ctx, "delete", err)
 }
 
 // Invalidate makes everything in the group disappear. Do it after the change that
 // leaves it old is committed, not before.
 func (g *Group) Invalidate(ctx context.Context) error {
-	if err := g.check(); err != nil {
-		return err
+	if g.name == "" {
+		return errNoGroup
 	}
 	return g.c.fail(ctx, "invalidate", g.c.client.Del(ctx, g.mark).Err())
 }

@@ -338,10 +338,10 @@ func TestLostReply(t *testing.T) {
 			return c.Publish(ctx, c.Key("events"), "x")
 		}, nil},
 		"script": {"evalsha", true, func(ctx context.Context, c *Cache) error {
-			return c.fail(ctx, "script", c.RunScript(ctx, increase, []string{c.Key("n")}).Err())
+			return c.RunScript(ctx, increase, []string{c.Key("n")}).Err()
 		}, stored("n", "1")},
 		"repeatable script": {"evalsha", false, func(ctx context.Context, c *Cache) error {
-			return c.fail(ctx, "script", c.RunRepeatable(ctx, increase, []string{c.Key("n")}).Err())
+			return c.RunRepeatable(ctx, increase, []string{c.Key("n")}).Err()
 		}, stored("n", "2")},
 		"get": {"get", false, func(ctx context.Context, c *Cache) error {
 			_, err := Get[string](ctx, c, "old")
@@ -369,13 +369,27 @@ func TestLostReply(t *testing.T) {
 			if tc.once != (err != nil) {
 				t.Fatalf("got %v", err)
 			}
-			if tc.once && name != "script" && !strings.Contains(err.Error(), "may have been applied") {
+			if tc.once && !strings.Contains(err.Error(), "may have been applied") {
 				t.Errorf("it must say that it may have been applied: %v", err)
 			}
 			if tc.check != nil {
 				tc.check(t, c, direct)
 			}
 		})
+	}
+}
+
+func TestRunScript_ErrorHidesArguments(t *testing.T) {
+	c, _ := open(t)
+	script := goredis.NewScript(`return redis.error_reply('ERR bad ' .. ARGV[1])`)
+	for _, cmd := range []*goredis.Cmd{c.RunScript(t.Context(), script, nil, "hunter2"), c.RunRepeatable(t.Context(), script, nil, "hunter2")} {
+		if err := cmd.Err(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("got %v", err)
+		}
+	}
+	empty := goredis.NewScript(`return false`)
+	if err := c.RunScript(t.Context(), empty, nil).Err(); !errors.Is(err, goredis.Nil) {
+		t.Errorf("got %v", err)
 	}
 }
 

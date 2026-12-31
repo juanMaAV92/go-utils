@@ -3,6 +3,7 @@ package redis
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"time"
 )
 
@@ -17,6 +18,8 @@ type setOptions struct {
 	persist bool
 	nx, xx  bool
 	keepTTL bool
+	jitter  float64
+	source  bool
 }
 
 // SetOption configures a write.
@@ -42,6 +45,23 @@ func WithNX() SetOption { return func(o *setOptions) { o.nx = true } }
 // WithXX writes only if the key exists. If it does not, the error is ErrKeyNotSet.
 func WithXX() SetOption { return func(o *setOptions) { o.xx = true } }
 
+// WithJitter takes a random part off the TTL, up to fraction of it: 0.1 is 10 %. Keys
+// written together then do not expire together.
+func WithJitter(fraction float64) SetOption { return func(o *setOptions) { o.jitter = fraction } }
+
+// WithSourceOnError makes GetOrSet answer from its function, with a warning in the log,
+// if Redis fails. Be sure that the source can stand all the requests.
+func WithSourceOnError() SetOption { return func(o *setOptions) { o.source = true } }
+
+// setOnly is newSetOptions for the writes that have no source.
+func setOnly(opts []SetOption) (setOptions, error) {
+	o, err := newSetOptions(opts...)
+	if err == nil && o.source {
+		err = errors.New("redis: WithSourceOnError is only for GetOrSet")
+	}
+	return o, err
+}
+
 func newSetOptions(opts ...SetOption) (setOptions, error) {
 	var o setOptions
 	for _, opt := range opts {
@@ -52,9 +72,14 @@ func newSetOptions(opts ...SetOption) (setOptions, error) {
 		return o, o.ttlErr
 	case o.nx && o.xx:
 		return o, errors.New("redis: WithNX and WithXX exclude each other")
+	case !(o.jitter >= 0 && o.jitter <= 1): // also NaN
+		return o, fmt.Errorf("redis: a jitter of %v is not between 0 and 1", o.jitter)
 	}
 	if o.ttl == 0 && !o.persist {
 		o.ttl = defaultTTL
+	}
+	if o.jitter > 0 && !o.persist {
+		o.ttl = max(minTTL, o.ttl-time.Duration(rand.Float64()*o.jitter*float64(o.ttl)))
 	}
 	return o, nil
 }

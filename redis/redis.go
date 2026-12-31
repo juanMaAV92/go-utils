@@ -19,6 +19,8 @@ type Cache struct {
 	client *goredis.Client
 	prefix string
 	log    logger.Logger
+
+	flights flights
 }
 
 type options struct {

@@ -39,15 +39,24 @@ func (s onceScripter) EvalSha(ctx context.Context, hash string, keys []string, a
 
 // RunScript runs a Lua script by its hash, sending its text only the first time. If the
 // answer is lost it does not run again: the error does not tell whether it ran. Each
-// name in keys needs Key.
+// name in keys needs Key. The error has no keys nor values, and is not logged.
 func (c *Cache) RunScript(ctx context.Context, s *goredis.Script, keys []string, args ...any) *goredis.Cmd {
-	return s.Run(ctx, onceScripter{c.client}, keys, args...)
+	cmd := s.Run(ctx, onceScripter{c.client}, keys, args...)
+	return safeCmd(ctx, cmd, maybeApplied(cmd.Err()))
 }
 
 // RunRepeatable is RunScript for a script that can run twice with the same result. It
 // runs again if the answer is lost.
 func (c *Cache) RunRepeatable(ctx context.Context, s *goredis.Script, keys []string, args ...any) *goredis.Cmd {
-	return s.Run(ctx, c.client, keys, args...)
+	cmd := s.Run(ctx, c.client, keys, args...)
+	return safeCmd(ctx, cmd, cmd.Err())
+}
+
+func safeCmd(ctx context.Context, cmd *goredis.Cmd, err error) *goredis.Cmd {
+	if err != nil && !errors.Is(err, goredis.Nil) {
+		cmd.SetErr(translate(ctx, "script", err))
+	}
+	return cmd
 }
 
 // process sends a command that must not be repeated.

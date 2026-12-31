@@ -33,11 +33,13 @@ func (e *hiddenError) Unwrap() []error { return e.cause }
 // fail logs a failure of operation and returns it without keys nor values. It is a
 // warning if the caller gave up.
 func (c *Cache) fail(ctx context.Context, operation string, err error) error {
-	if err == nil {
-		return nil
-	}
-	err = translate(ctx, operation, err)
-	if c.log == nil {
+	return c.report(ctx, operation, translate(ctx, operation, err))
+}
+
+// report is fail for an error that is already translated. What the caller has to expect,
+// such as a missing key, is not a failure.
+func (c *Cache) report(ctx context.Context, operation string, err error) error {
+	if err == nil || c.log == nil || errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrKeyNotSet) {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -48,7 +50,16 @@ func (c *Cache) fail(ctx context.Context, operation string, err error) error {
 	return err
 }
 
+func (c *Cache) warn(ctx context.Context, operation, message string, err error) {
+	if c.log != nil {
+		c.log.Warning(ctx, "redis."+operation, message, "error", err.Error())
+	}
+}
+
 func translate(ctx context.Context, operation string, err error) error {
+	if err == nil {
+		return nil
+	}
 	answer, answered := errors.AsType[goredis.Error](err)
 	switch {
 	case answered:
