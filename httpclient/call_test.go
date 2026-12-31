@@ -135,10 +135,11 @@ func TestToErrorResponse_RealTimeout(t *testing.T) {
 	}
 }
 
+// The details of another service are not ours to publish.
 func TestToErrorResponse_Details(t *testing.T) {
 	err := ToErrorResponse(&StatusError{StatusCode: 409, Body: []byte(`{"code":"C","messages":["m"],"details":{"current_version":3},"extra":1}`)})
 	resp, ok := err.(*errors.ErrorResponse)
-	if !ok || resp.Code != "C" || resp.Details["current_version"] != float64(3) {
+	if !ok || resp.Code != "C" || resp.Messages[0] != "m" || resp.Details != nil {
 		t.Errorf("got %+v", err)
 	}
 }

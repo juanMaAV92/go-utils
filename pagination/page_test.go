@@ -3,10 +3,8 @@ package pagination
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"net/url"
 	"reflect"
-	"strconv"
 	"testing"
 
 	apperrors "github.com/juanMaAV92/go-utils/errors"
@@ -63,7 +61,8 @@ func TestFromQuery_Invalid(t *testing.T) {
 		{"limit=0", []string{"limit must be at least 1"}},
 		{"limit=201", []string{"limit must be at most 200"}},
 		{"page=x&limit=0", []string{"page must be an integer", "limit must be at least 1"}},
-		{"page=" + strconv.Itoa(math.MaxInt), []string{"page is too large"}},
+		{"page=2147483647&limit=2", []string{"page is too large"}},
+		{"page=2147483648", []string{"page must be an integer"}},
 		{"page=99999999999999999999", []string{"page must be an integer"}},
 	}
 	for _, c := range cases {
