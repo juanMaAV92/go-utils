@@ -1,0 +1,173 @@
+package web
+
+import (
+	stderrors "errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/juanMaAV92/go-utils/internal/logtest"
+	"github.com/juanMaAV92/go-utils/logger"
+)
+
+func panics(v any) Handler { return func(http.ResponseWriter, *http.Request) error { panic(v) } }
+
+func TestRecover(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := NewMux(log)
+	m.Use(Recover(log))
+	m.Handle("GET /", panics("password=abc boom"))
+	w := serve(m, "GET", "/", "")
+	wantError(t, w, 500, "INTERNAL_ERROR")
+	lines := log.Entries()
+	if len(lines) != 1 || lines[0].Level != logger.ErrorLevel {
+		t.Fatalf("got %s", log.Text())
+	}
+	text := log.Text()
+	if !strings.Contains(text, "boom") || !strings.Contains(text, "middleware_test.go") || strings.Contains(text, "abc") {
+		t.Errorf("got %s", text)
+	}
+}
+
+func TestRecover_AbortHandler(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := NewMux(log)
+	m.Use(Recover(log))
+	m.Handle("GET /", panics(http.ErrAbortHandler))
+	defer func() {
+		if v := recover(); v != http.ErrAbortHandler {
+			t.Errorf("got %v", v)
+		}
+		if len(log.Entries()) != 0 {
+			t.Errorf("got %s", log.Text())
+		}
+	}()
+	serve(m, "GET", "/", "")
+}
+
+func TestRecover_AfterWrite(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := NewMux(log)
+	m.Use(Recover(log))
+	m.Handle("GET /", func(w http.ResponseWriter, _ *http.Request) error {
+		_, _ = io.WriteString(w, strings.Repeat("a", 10_000))
+		panic("boom")
+	})
+	srv := httptest.NewServer(m)
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err == nil {
+		_, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+	}
+	if err == nil {
+		t.Error("the client must notice that the response is incomplete")
+	}
+	if len(log.Entries(logger.ErrorLevel)) != 1 {
+		t.Errorf("got %s", log.Text())
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := NewMux(log)
+	m.Use(RequestID())
+	var seen string
+	m.Handle("GET /", func(_ http.ResponseWriter, r *http.Request) error {
+		seen = RequestIDFrom(r.Context())
+		return stderrors.New("boom")
+	})
+	const name = "X-Request-ID"
+	if got := serve(m, "GET", "/", "", name, "abc-123").Header().Get(name); got != "abc-123" || seen != got {
+		t.Errorf("got %q and %q", got, seen)
+	}
+	if f := log.Entries()[0].Fields; f["request_id"] != "abc-123" {
+		t.Errorf("got %v", f)
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 129), "a b", "a\tb", "<x>", "ñ"} {
+		got := serve(m, "GET", "/", "", name, bad).Header().Get(name)
+		if _, err := uuid.Parse(got); err != nil || seen != got {
+			t.Errorf("%q: got %q and %q", bad, got, seen)
+		}
+	}
+	if RequestIDFrom(t.Context()) != "" {
+		t.Error("without the middleware there is no id")
+	}
+}
+
+func accessMux(log logger.Logger, opts ...AccessLogOption) *Mux {
+	m := NewMux(log)
+	m.Use(RequestID(), AccessLog(log, opts...), Recover(log))
+	m.Handle("GET /users/{id}", ok)
+	m.Handle("GET /panic", panics("boom"))
+	m.Handle("GET /health/live", ok)
+	m.Handle("GET /health/ready", func(http.ResponseWriter, *http.Request) error { return stderrors.New("db") })
+	return m
+}
+
+func TestAccessLog_Fields(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := accessMux(log)
+	w := serve(m, "GET", "/users/7", "", "User-Agent", "test")
+	f := log.Entries()[0].Fields
+	want := map[string]any{
+		"method": "GET", "route": "GET /users/{id}", "path": "/users/7", "status": 200, "bytes": int64(w.Body.Len()),
+		"client_ip": "192.0.2.1", "request_id": w.Header().Get("X-Request-ID"), "user_agent": "test",
+	}
+	for k, v := range want {
+		if f[k] != v {
+			t.Errorf("%s: got %v (%T), want %v", k, f[k], f[k], v)
+		}
+	}
+	if d, isFloat := f["duration_ms"].(float64); !isFloat || d < 0 {
+		t.Errorf("duration_ms: got %v", f["duration_ms"])
+	}
+
+	for path, status := range map[string]int{"/nothing": 404, "/panic": 500} {
+		log := &logtest.Recorder{}
+		serve(accessMux(log), "GET", path, "")
+		lines := log.Entries(logger.InfoLevel)
+		if len(lines) != 1 || lines[0].Fields["status"] != status {
+			t.Errorf("%s: got %s", path, log.Text())
+		}
+	}
+}
+
+func TestAccessLog_WhenThePanicPassesThrough(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := NewMux(log)
+	m.Use(AccessLog(log))
+	m.Handle("GET /", panics("boom"))
+	func() {
+		defer func() { _ = recover() }()
+		serve(m, "GET", "/", "")
+	}()
+	if lines := log.Entries(); len(lines) != 1 || lines[0].Fields["status"] != 500 {
+		t.Errorf("got %s", log.Text())
+	}
+}
+
+func TestAccessLog_HidesCredentials(t *testing.T) {
+	log := &logtest.Recorder{}
+	serve(accessMux(log, WithSensitiveKeys("email")), "GET", "/users/7?token=abc&email=a@x.com&q=ok", "")
+	text := log.Text()
+	if strings.Contains(text, "abc") || strings.Contains(text, "a@x.com") || !strings.Contains(text, "q=ok") {
+		t.Errorf("got %s", text)
+	}
+}
+
+func TestAccessLog_SkipPaths(t *testing.T) {
+	log := &logtest.Recorder{}
+	m := accessMux(log, SkipPaths("/health/live", "/health/ready"))
+	serve(m, "GET", "/health/live", "")
+	if len(log.Entries()) != 0 {
+		t.Errorf("got %s", log.Text())
+	}
+	serve(m, "GET", "/health/ready", "")
+	if len(log.Entries(logger.InfoLevel)) != 1 {
+		t.Errorf("a failure is always logged, got %s", log.Text())
+	}
+}

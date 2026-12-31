@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/netip"
 )
 
 type stateKey struct{}
@@ -15,6 +16,7 @@ type state struct {
 	w         *responseWriter
 	route     string // pattern that matched, empty for a 404
 	requestID string
+	clientIP  netip.Addr
 	status    int           // for the access log, when it is not the one sent
 	limited   io.ReadCloser // body wrapped by the last BodyLimit
 	body      io.ReadCloser // the same body without a limit

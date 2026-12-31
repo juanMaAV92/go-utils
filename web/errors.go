@@ -11,6 +11,7 @@ import (
 	"github.com/juanMaAV92/go-utils/errors"
 	"github.com/juanMaAV92/go-utils/logger"
 	"github.com/juanMaAV92/go-utils/redact"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // statusClientGone is what the access log shows when the client left before the
@@ -36,14 +37,17 @@ func ToErrorResponse(err error) *errors.ErrorResponse {
 // WriteError answers with err as JSON and logs the cause if it is a 5xx. If the
 // response has already started it only logs. A nil err does nothing.
 func WriteError(w http.ResponseWriter, r *http.Request, log logger.Logger, err error) {
-	if err == nil {
-		return
+	if err != nil {
+		writeError(w, r, log, err)
 	}
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, log logger.Logger, err error, extra ...any) {
 	resp := ToErrorResponse(err)
 	s := stateOf(r.Context())
 	if resp.HttpCode >= 500 {
 		gone := stderrors.Is(r.Context().Err(), context.Canceled)
-		logFailure(r, s, log, resp.HttpCode, err, gone)
+		logFailure(r, s, log, resp.HttpCode, err, gone, extra)
 		if gone && s != nil {
 			s.status = statusClientGone
 		}
@@ -65,7 +69,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, log logger.Logger, err e
 	_, _ = w.Write(body)
 }
 
-func logFailure(r *http.Request, s *state, log logger.Logger, status int, err error, gone bool) {
+func logFailure(r *http.Request, s *state, log logger.Logger, status int, err error, gone bool, extra []any) {
 	text := redactor.Error(err)
 	if text == "" {
 		text = fmt.Sprintf("the handler returned a nil %T as an error", err)
@@ -77,6 +81,8 @@ func logFailure(r *http.Request, s *state, log logger.Logger, status int, err er
 			args = append(args, "request_id", s.requestID)
 		}
 	}
+	args = append(args, extra...)
+	trace.SpanFromContext(r.Context()).RecordError(stderrors.New(text))
 	const step = "web.error"
 	switch {
 	case log == nil:
