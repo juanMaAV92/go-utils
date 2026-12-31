@@ -15,6 +15,7 @@ func TestWhere_Placeholders(t *testing.T) {
 		{"a = 'why?' AND b = ?", 1, "a = 'why?' AND b = $3"},
 		{"a = 'it''s?' AND b = ?", 1, "a = 'it''s?' AND b = $3"},
 		{`a = E'it\'s?' AND b = ?`, 1, `a = E'it\'s?' AND b = $3`},
+		{`a = E'a''b\'c ?' AND b = ?`, 1, `a = E'a''b\'c ?' AND b = $3`},
 		{`a = 'back\' AND b = ?`, 1, `a = 'back\' AND b = $3`},
 		{`"col?" = ?`, 1, `"col?" = $3`},
 		{"a = $$why?$$ AND b = ?", 1, "a = $$why?$$ AND b = $3"},

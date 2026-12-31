@@ -173,6 +173,7 @@ func TestCodesAreStable(t *testing.T) {
 		"INTERNAL_ERROR":           ErrInternalServer(),
 		"BAD_GATEWAY":              ErrBadGateway(),
 		"SERVICE_UNAVAILABLE":      ErrServiceUnavailable(),
+		"GATEWAY_TIMEOUT":          ErrGatewayTimeout(),
 	} {
 		if err.ErrorCode() != want || err.ErrorHTTPCode() != err.HttpCode || len(err.ErrorMessages()) != 1 {
 			t.Errorf("got %+v, want code %s", err, want)
@@ -193,7 +194,7 @@ func TestNilErrorResponse(t *testing.T) {
 func TestFromStatus(t *testing.T) {
 	for _, want := range []*ErrorResponse{
 		ErrBadRequest(), ErrUnauthorized(), ErrForbidden(), ErrNotFound(), ErrMethodNotAllowed(), ErrRequestTimeout(), ErrConflict(), ErrRequestEntityTooLarge(),
-		ErrUnsupportedMediaType(), ErrUnprocessable(), ErrTooManyRequests(), ErrInternalServer(), ErrBadGateway(), ErrServiceUnavailable(),
+		ErrUnsupportedMediaType(), ErrUnprocessable(), ErrTooManyRequests(), ErrInternalServer(), ErrBadGateway(), ErrServiceUnavailable(), ErrGatewayTimeout(),
 		New(418, "418", []string{"I'm a teapot"}),
 	} {
 		if got := FromStatus(want.HttpCode); got.Error() != want.Error() {

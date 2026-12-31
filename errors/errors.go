@@ -128,6 +128,10 @@ func ErrServiceUnavailable(messages ...string) *ErrorResponse {
 	return &ErrorResponse{HttpCode: http.StatusServiceUnavailable, Code: StatusServiceUnavailableCode, Messages: defaultMessages(messages, "service unavailable")}
 }
 
+func ErrGatewayTimeout(messages ...string) *ErrorResponse {
+	return &ErrorResponse{HttpCode: http.StatusGatewayTimeout, Code: StatusGatewayTimeoutCode, Messages: defaultMessages(messages, "gateway timeout")}
+}
+
 // FromStatus returns the predefined error of an HTTP status. One without its own
 // has the number as its code.
 func FromStatus(httpCode int) *ErrorResponse {
@@ -160,6 +164,8 @@ func FromStatus(httpCode int) *ErrorResponse {
 		return ErrBadGateway()
 	case http.StatusServiceUnavailable:
 		return ErrServiceUnavailable()
+	case http.StatusGatewayTimeout:
+		return ErrGatewayTimeout()
 	default:
 		return New(httpCode, strconv.Itoa(httpCode), []string{http.StatusText(httpCode)})
 	}

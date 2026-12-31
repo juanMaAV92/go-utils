@@ -15,6 +15,7 @@ const (
 	StatusInternalServerErrorCode   = "INTERNAL_ERROR"
 	StatusBadGatewayCode            = "BAD_GATEWAY"
 	StatusServiceUnavailableCode    = "SERVICE_UNAVAILABLE"
+	StatusGatewayTimeoutCode        = "GATEWAY_TIMEOUT"
 
 	ValidationErrorCode = "VALIDATION_ERROR"
 	InvalidRequestCode  = "INVALID_REQUEST"

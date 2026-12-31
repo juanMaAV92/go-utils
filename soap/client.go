@@ -115,5 +115,9 @@ func (c *client) logFailure(ctx context.Context, action string, err error) {
 		c.log.Warning(ctx, "soap.call", "soap fault", "action", action, "error", err.Error())
 		return
 	}
+	if errors.Is(err, context.Canceled) { // the caller left
+		c.log.Warning(ctx, "soap.call", "soap call cancelled", "action", action, "error", err.Error())
+		return
+	}
 	c.log.Error(ctx, "soap.call", "soap call failed", "action", action, "error", err.Error())
 }

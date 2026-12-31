@@ -123,7 +123,10 @@ func literal(sql string, i int) int {
 			case '\\':
 				j++
 			case '\'':
-				return j + 1
+				if j+1 == len(rest) || rest[j+1] != '\'' {
+					return j + 1
+				}
+				j++
 			}
 		}
 		return -1
