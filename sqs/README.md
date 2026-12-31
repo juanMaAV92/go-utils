@@ -50,7 +50,7 @@ err = consumer.Start(ctx) // hasta que ctx termine
 
 ### Lo que tu servicio debe cumplir
 
-- **Tolera repeticiones.** SQS entrega *al menos una vez*. Renovar la reserva reduce las repeticiones, no las elimina: si el proceso muere, puede repetirse lo que estaba en curso y hasta 50 mensajes (o `WORKER_POOL_SIZE`, si es mayor) ya procesados y aún sin borrar.
+- **Tolera repeticiones.** SQS entrega *al menos una vez*. Renovar la reserva reduce las repeticiones, no las elimina: si el proceso muere de golpe (`SIGKILL`, sin memoria), puede repetirse lo que tenía en mano, incluido lo ya procesado y aún sin borrar. Son a lo sumo 20 mensajes con la configuración por defecto: `WORKER_POOL_SIZE` más otro tanto, o más 10 si es menor que 10. Un despliegue normal, con `SIGTERM`, termina los borrados antes de salir.
 - **Obedece al `ctx`.** Un manejador que lo ignora conserva su lugar y sigue trabajando en un mensaje que ya puede tener otro.
 - **Configura una cola de fallidos.** Sin ella, un mensaje dañado vuelve hasta que caduca.
 

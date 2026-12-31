@@ -26,7 +26,7 @@ func TestConsumer_DeletingTakesNoSlot(t *testing.T) {
 		stop := start(t, f, "q", ConsumerConfig{WorkerPoolSize: 1}, nil, func(context.Context, []byte) error { calls.Add(1); return nil })
 		pause(time.Minute)
 		// Without an answer to the deletions it stops before it does everything in vain.
-		if n := calls.Load(); n != 51 {
+		if n := calls.Load(); n != 11 {
 			t.Errorf("it processed %d", n)
 		}
 		close(release)

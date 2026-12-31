@@ -36,9 +36,6 @@ const (
 	lastTimeout = 5 * time.Second
 	// maxReceivers is how many requests for messages there are at once, at most.
 	maxReceivers = 10
-	// minDeleting is how many processed messages can wait to be deleted, or as many as
-	// WorkerPoolSize if it is greater.
-	minDeleting = 50
 )
 
 // ConsumerConfig says what to receive and how. The zero value of a field is its default.
@@ -166,8 +163,9 @@ func newConsumer(client api, p MessageProcessor, log logger.Logger, cfg Consumer
 		client: client, processor: p, log: log, cfg: cfg, name: name,
 		calls: awsclient.Client{Log: log, Tracer: otel.Tracer("github.com/juanMaAV92/go-utils/sqs")},
 		slots: make(chan struct{}, cfg.WorkerPoolSize),
-		// If the deletions fail it stops, instead of processing the whole queue in vain.
-		hand: make(chan struct{}, cfg.WorkerPoolSize+max(cfg.WorkerPoolSize, minDeleting)),
+		// If the deletions fail it stops, instead of processing the whole queue in vain. It
+		// is also the most that can be repeated if the process dies.
+		hand: make(chan struct{}, cfg.WorkerPoolSize+max(cfg.WorkerPoolSize, maxBatch)),
 		held: map[*lease]struct{}{},
 	}, nil
 }
