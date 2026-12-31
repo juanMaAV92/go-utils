@@ -108,8 +108,14 @@ func (r *Redactor) scanJSON(s string) string {
 		raw := s[i:end]
 		after := skipSpace(s, end)
 		if after < len(s) && s[after] == ':' {
+			key := unquote(raw)
+			if strings.ContainsAny(key, "=:") { // a map by URL: {"/p?token=abc":3}
+				if clean := r.String(key); clean != key {
+					o.replace(i, end, string(encode(clean)))
+				}
+			}
 			i = after
-			if r.keys.match(unquote(raw)) {
+			if r.keys.match(key) {
 				from, to := colonValue(s, after)
 				o.replace(from, to, `"`, Placeholder, `"`)
 				i = to - 1

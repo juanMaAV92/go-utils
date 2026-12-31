@@ -59,6 +59,7 @@ func TestString(t *testing.T) {
 		{"quoted url with text after", `GET "/p?token=abc" failed`, `GET "/p?token=[FILTERED]" failed`},
 		{"escaped quoted url", `{\"url\":\"/p?token=abc\",\"id\":1}`, `{\"url\":\"/p?token=[FILTERED]\",\"id\":1}`},
 		{"already redacted", `password=[FILTERED] {"token":"[FILTERED]"}`, `password=[FILTERED] {"token":"[FILTERED]"}`},
+		{"credential in a json key", `{"/p?token=abc":3,"a:1":2}`, `{"/p?token=[FILTERED]":"[FILTERED]","a:1":2}`},
 		{"token_count", `token_count=5`, `token_count=5`},
 		{"comparison", `token!=5`, `token!=5`},
 		{"mention only", `invalid token: expired`, `invalid token: expired`},
