@@ -70,9 +70,18 @@ func collect[T, R any](ctx context.Context, db *DB, sql string, args []any, read
 	return out, nil
 }
 
-// run is the only way to the database: it chooses the connection, and translates and
-// logs the error.
+// run is the only way to the database: it takes the transaction of ctx or a free
+// connection, and translates and logs the error.
 func (db *DB) run(ctx context.Context, sql string, fn func(querier) error) error {
+	if s, ok := ctx.Value(txKey{db}).(*txState); ok {
+		if s.ended.Load() {
+			return db.failed(ctx, sql, ErrTxEnded)
+		}
+		if err := fn(s.tx); err != nil {
+			return s.failed(ctx, sql, err)
+		}
+		return nil
+	}
 	conn, err := db.acquire(ctx)
 	if err == nil {
 		err = func() error {
@@ -80,9 +89,14 @@ func (db *DB) run(ctx context.Context, sql string, fn func(querier) error) error
 			return fn(conn)
 		}()
 	}
-	if err == nil {
-		return nil
+	if err != nil {
+		return db.failed(ctx, sql, err)
 	}
+	return nil
+}
+
+// failed translates and logs an error.
+func (db *DB) failed(ctx context.Context, sql string, err error) error {
 	err = translate(ctx, err)
 	db.logFailure(ctx, sql, err)
 	return err

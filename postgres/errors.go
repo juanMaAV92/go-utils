@@ -106,7 +106,7 @@ func translate(ctx context.Context, err error) error {
 		return ErrNotFound
 	case errors.Is(err, pgx.ErrTooManyRows):
 		return ErrTooManyRows
-	case errors.Is(err, ErrBusy):
+	case errors.Is(err, ErrBusy), errors.Is(err, ErrTxEnded):
 		return err
 	}
 	return &hiddenError{text: "postgres: " + describe(err), cause: err}
@@ -133,6 +133,9 @@ func describe(err error) string {
 	if m := badArgument.FindStringSubmatch(text); m != nil {
 		i, _ := strconv.Atoi(m[1])
 		return fmt.Sprintf("the argument $%d does not fit its type in the query", i+1)
+	}
+	if strings.HasSuffix(text, "conn busy") {
+		return "a transaction was used from several goroutines at once, or while reading the rows of another query"
 	}
 	if safeText.MatchString(text) {
 		return text
