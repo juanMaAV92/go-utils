@@ -166,7 +166,7 @@ func TestRun_UndoTimeout(t *testing.T) {
 	for name, c := range map[string]struct {
 		opts []Option
 		each time.Duration
-	}{"default": {nil, 10 * time.Second}, "custom": {[]Option{WithUndoTimeout(time.Second)}, time.Second}} {
+	}{"default": {nil, 10 * time.Second}, "custom": {[]Option{WithUndoTimeout(time.Second)}, time.Second}, "zero": {[]Option{WithUndoTimeout(0)}, 10 * time.Second}} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				block := func(ctx context.Context, _ int, _ error) error {

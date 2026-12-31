@@ -46,9 +46,14 @@ type step struct {
 // Option configures Run.
 type Option func(*Saga)
 
-// WithUndoTimeout sets the time limit of each undo. The default is 10 seconds.
+// WithUndoTimeout sets the time limit of each undo. The default is 10 seconds,
+// also for zero or less: an undo without time could not undo anything.
 func WithUndoTimeout(d time.Duration) Option {
-	return func(s *Saga) { s.undoTimeout = d }
+	return func(s *Saga) {
+		if d > 0 {
+			s.undoTimeout = d
+		}
+	}
 }
 
 // Run executes fn. If it returns an error or panics, the steps made with Do are

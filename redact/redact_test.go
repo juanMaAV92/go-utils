@@ -313,7 +313,8 @@ func TestValue_HidesJSONDashFields(t *testing.T) {
 func TestString_HostileInputIsLinear(t *testing.T) {
 	r := New()
 	for _, unit := range []string{"token=", "://a:b", `"token":`, `"token":{`, `token="`, `\`, `"`, "=", `token=\"`, "token=a,",
-		"token:", "token: ", "token: a ", "password= ", "authorization=a ", "cookie=a=", "Authorization: Bearer ", "Authorization: Digest a=", "x token: a b "} {
+		"token:", "token: ", "token: a ", "password= ", "authorization=a ", "cookie=a=", "Authorization: Bearer ", "Authorization: Digest a=", "x token: a b ",
+		"x token: {", "x cookie: a=b ", `x token: "`, "x token: a\"b", "x token: Bearer\t"} {
 		in := strings.Repeat(unit, 512<<10/len(unit))
 		start := time.Now()
 		r.String(in)
@@ -321,5 +322,15 @@ func TestString_HostileInputIsLinear(t *testing.T) {
 		if d := time.Since(start); d > 3*time.Second {
 			t.Errorf("%q repeated to 512 KB took %s", unit, d)
 		}
+	}
+}
+
+func TestString_NestedBracketsAreLinear(t *testing.T) {
+	const n = 40_000
+	in := strings.Repeat("token: {", n) + strings.Repeat("} y", n)
+	start := time.Now()
+	New().String(in)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %s", d)
 	}
 }

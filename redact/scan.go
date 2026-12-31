@@ -208,13 +208,15 @@ func (r *Redactor) plainPair(s string, i int) (from, to int) {
 	if from == len(s) || s[from] == '\n' || s[from] == '\r' {
 		return 0, -1
 	}
-	from, to = valueAt(s, i, from, key)
-	switch {
-	case to <= from:
+	// Prose is rejected before its value is read. Reading it first would take
+	// quadratic time, because a rejected pair does not advance the scan.
+	certain := from == i+1 || isHeader(key) || schemeAt(s, from)
+	if !certain && afterProse(s, start) {
 		return 0, -1
-	case from == i+1, isHeader(key), isScheme(firstWord(s[from:to])):
-		return from, to
-	case afterProse(s, start), !isQuote(s[from]) && !isCompound(key) && beforeProse(s, to):
+	}
+	certain = certain || isCompound(key) || strings.IndexByte("\"'\\{[", s[from]) >= 0
+	from, to = valueAt(s, i, from, key)
+	if to <= from || !certain && beforeProse(s, to) {
 		return 0, -1
 	}
 	return from, to
@@ -400,9 +402,12 @@ func looksLikeScheme(s string) bool {
 	return s != ""
 }
 
-func firstWord(s string) string {
-	word, _, _ := strings.Cut(s, " ")
-	return word
+// schemeAt reports whether a scheme and a space start at i, as in "Bearer abc".
+func schemeAt(s string, i int) bool {
+	const longest = len("negotiate")
+	word := s[i:min(len(s), i+longest+1)]
+	end := strings.IndexAny(word, " \t")
+	return end > 0 && isScheme(word[:end])
 }
 
 func endsWithFold(s, suffix string) bool {
