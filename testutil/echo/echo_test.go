@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	echotest "github.com/juanMaAV92/go-utils/v2/testutil/echo"
+	echotest "github.com/juanMaAV92/go-utils/testutil/echo"
 	"github.com/labstack/echo/v4"
 )
 

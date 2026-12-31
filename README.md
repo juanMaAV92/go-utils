@@ -14,20 +14,20 @@ Librería de utilidades en Go para construir microservicios en AWS. Módulo úni
 > Ejemplo real: [go-echo-blueprint](https://github.com/juanMaAV92/go-echo-blueprint) — template de microservicio Echo con arquitectura por capas que integra base de datos (PostgreSQL), caché (Redis), mensajería (SQS/SNS), tracing distribuido, validación y middleware de identidad.
 
 ```bash
-go get github.com/juanMaAV92/go-utils/v2
+go get github.com/juanMaAV92/go-utils
 ```
 
 ```go
-import "github.com/juanMaAV92/go-utils/v2/logger"
+import "github.com/juanMaAV92/go-utils/logger"
 ```
 
-Requiere Go 1.25+.
+Requiere Go 1.26+.
 
 ---
 
 ## v2.0.0
 
-El path del módulo ahora incluye el sufijo `/v2` (versionado semántico de importaciones en Go). Actualiza tus imports a `github.com/juanMaAV92/go-utils/v2/...`. Lo más destacado de esta versión:
+La v2 se publicó con la ruta terminada en `/v2`; desde la 0.8 el módulo vuelve a la ruta sin sufijo. Lo más destacado de esa versión:
 
 - **logger** — los IDs de OTel `trace_id`/`span_id` ahora se inyectan correctamente en cada línea de log (se corregió un bug donde se omitían silenciosamente debido a la envoltura del handler).
 - **telemetry** — el muestreo fraccional es `ParentBased`, por lo que se respetan las decisiones de muestreo tomadas aguas arriba (upstream) entre servicios.

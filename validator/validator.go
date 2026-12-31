@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/juanMaAV92/go-utils/v2/errors"
+	"github.com/juanMaAV92/go-utils/errors"
 )
 
 // Validator wraps go-playground/validator with structured error formatting.
@@ -50,7 +50,7 @@ func (val *Validator) Validate(data any) error {
 	}
 
 	rv := reflect.ValueOf(data)
-	if rv.Kind() == reflect.Ptr {
+	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
 	}
 

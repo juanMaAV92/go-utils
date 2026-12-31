@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/juanMaAV92/go-utils/v2/env"
+	"github.com/juanMaAV92/go-utils/env"
 )
 
 // ConsumerConfig holds consumer-specific configuration.

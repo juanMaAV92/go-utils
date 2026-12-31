@@ -415,7 +415,7 @@ func validateDest(ctx context.Context, key string, dest any) error {
 	if err := validateKey(ctx, key); err != nil {
 		return err
 	}
-	if dest == nil || reflect.ValueOf(dest).Kind() != reflect.Ptr {
+	if dest == nil || reflect.ValueOf(dest).Kind() != reflect.Pointer {
 		return errors.New("redis: dest must be a non-nil pointer")
 	}
 	return nil
