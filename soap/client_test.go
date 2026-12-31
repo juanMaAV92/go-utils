@@ -308,3 +308,22 @@ func TestCall_HidesServerText(t *testing.T) {
 		t.Errorf("leaked: %s", all)
 	}
 }
+
+// silent is a badly configured test double: it answers without a response.
+type silent struct {
+	httpclient.Client
+	err error
+}
+
+func (s silent) Post(context.Context, string, any, ...httpclient.RequestOption) (*httpclient.Response, error) {
+	return nil, s.err
+}
+
+func TestCall_NilResponse(t *testing.T) {
+	for _, given := range []error{nil, &httpclient.StatusError{StatusCode: 500}} {
+		_, err := NewClient(silent{err: given}, nil, "http://h/").Call(t.Context(), "a", getUser{}, nil)
+		if _, ok := errors.AsType[*TransportError](err); !ok {
+			t.Errorf("given %v, got %v", given, err)
+		}
+	}
+}

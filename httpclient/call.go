@@ -19,6 +19,9 @@ import (
 func Call[T any](ctx context.Context, c Client, method, url string, body any, opts ...RequestOption) (T, error) {
 	var out, zero T
 	resp, err := c.Do(ctx, method, url, body, opts...)
+	if err == nil && resp == nil {
+		return zero, stderrors.New("httpclient: the client returned neither a response nor an error")
+	}
 	if err != nil || len(bytes.TrimSpace(resp.Body)) == 0 {
 		return zero, err
 	}

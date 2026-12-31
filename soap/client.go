@@ -84,6 +84,13 @@ func (c *client) call(ctx context.Context, action string, envelope []byte, respB
 		return nil, &TransportError{Sent: resp != nil || conn.sent(err), Err: err}
 	}
 
+	if resp == nil {
+		if err == nil {
+			err = errors.New("the client returned neither a response nor an error")
+		}
+		return nil, &TransportError{Sent: true, Err: err}
+	}
+
 	body, attachments, err := splitMultipart(resp.Headers.Get("Content-Type"), resp.Body)
 	if err == nil {
 		err = unmarshalEnvelope(body, respBody)

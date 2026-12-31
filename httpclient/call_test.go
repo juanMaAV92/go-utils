@@ -104,3 +104,16 @@ func TestToErrorResponse(t *testing.T) {
 		t.Errorf("an error of ours must stay: %v", err)
 	}
 }
+
+// silent is a badly configured test double: no response and no error.
+type silent struct{ Client }
+
+func (silent) Do(context.Context, string, string, any, ...RequestOption) (*Response, error) {
+	return nil, nil
+}
+
+func TestCall_NilResponse(t *testing.T) {
+	if _, err := Call[string](t.Context(), silent{}, "GET", "/", nil); err == nil {
+		t.Error("want an error")
+	}
+}

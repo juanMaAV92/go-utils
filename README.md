@@ -53,6 +53,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | `errors/echo`, `e.HTTPErrorHandler = echoerr.HTTPErrorHandler` | `web/echoadapter`, `e.HTTPErrorHandler = echoadapter.HTTPErrorHandler(log)` |
 | `httpclient.Response.Headers["X"]` | `Headers.Get("X")`: es un `http.Header` |
 | `httpclient.WithRetryCount` reintentaba todo | `POST` y `PATCH` necesitan `WithRetrySafe()` |
+| El error de `httpclient` traía el cuerpo de la respuesta | Ya no, para no filtrar datos. Está en `StatusError.Body` |
 | `httpclient` guardaba las cookies | Solo con `WithCookieJar(jar)` |
 | Respuestas sin límite en `httpclient` | 64 MiB; se cambia con `WithMaxResponseBytes` |
 
