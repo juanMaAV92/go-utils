@@ -1,3 +1,4 @@
+// Deprecated: la librería sigue en github.com/juanMaAV92/go-utils (v0.8), sin /v2.
 module github.com/juanMaAV92/go-utils/v2
 
 go 1.26.5
