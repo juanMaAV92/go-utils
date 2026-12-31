@@ -1,10 +1,10 @@
-package echo_test
+package echotest_test
 
 import (
 	"net/http"
 	"testing"
 
-	echotest "github.com/juanMaAV92/go-utils/testutil/echo"
+	"github.com/juanMaAV92/go-utils/web/echoadapter/echotest"
 	"github.com/labstack/echo/v4"
 )
 

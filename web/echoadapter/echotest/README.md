@@ -1,8 +1,8 @@
-# testutil/echo
+# echotest
 
-Helpers for table-driven HTTP handler tests using [Echo](https://echo.labstack.com/).
+Ayudas para pruebas por tabla de handlers de [Echo](https://echo.labstack.com/). Para cualquier otro handler usa [`testutil`](../../../testutil/).
 
-## Usage
+## Uso
 
 ```go
 import (
@@ -10,7 +10,7 @@ import (
     "testing"
 
     "github.com/labstack/echo/v4"
-    echotest "github.com/juanMaAV92/go-utils/testutil/echo"
+    "github.com/juanMaAV92/go-utils/web/echoadapter/echotest"
 )
 
 func TestCreateOrder(t *testing.T) {
@@ -49,7 +49,7 @@ func TestCreateOrder(t *testing.T) {
 }
 ```
 
-### Path and query parameters
+### Parámetros de ruta y de query
 
 ```go
 echotest.Case{
@@ -62,12 +62,12 @@ echotest.Case{
 }
 ```
 
-### Helpers
+### Otras ayudas
 
 ```go
-// Serialise a value to a JSON string pointer (returns nil on error).
+// JSON como *string; nil si no se puede convertir.
 s := echotest.ToJSONString(myStruct)
 
-// Build a standalone *http.Request with Content-Type: application/json.
+// Una *http.Request con Content-Type: application/json.
 req := echotest.NewRequest(http.MethodPost, "/items", myBody)
 ```

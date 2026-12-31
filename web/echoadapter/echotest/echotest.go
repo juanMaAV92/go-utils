@@ -1,5 +1,5 @@
-// Package echo provides helpers for table-driven handler tests using Echo.
-package echo
+// Package echotest has helpers for table-driven tests of Echo handlers.
+package echotest
 
 import (
 	"encoding/json"
