@@ -120,11 +120,12 @@ func TestCache_Busy(t *testing.T) {
 
 func TestCache_ServerErrorHidesArguments(t *testing.T) {
 	c, log := open(t)
-	cause := c.Client().Do(t.Context(), "nosuch", "hunter2").Err()
-	if !strings.Contains(cause.Error(), "hunter2") {
+	hidden := c.Client().Do(t.Context(), "nosuch", "hunter2").Err()
+	cause, ok := errors.AsType[goredis.Error](hidden)
+	if !ok || !strings.Contains(cause.Error(), "hunter2") || strings.Contains(hidden.Error(), "hunter2") {
 		t.Fatal("this test needs an error with arguments")
 	}
-	err := c.fail(t.Context(), "get", cause)
+	err := c.fail(t.Context(), "get", hidden)
 	if strings.Contains(err.Error()+log.Text(), "hunter2") || !errors.Is(err, cause) {
 		t.Errorf("got %v, %s", err, log.Text())
 	}
@@ -159,5 +160,36 @@ func TestTrace_NoKeysNorValues(t *testing.T) {
 		if strings.Contains(text, "ana@") || strings.Contains(text, "hunter2") {
 			t.Errorf("got %s", text)
 		}
+	}
+}
+
+func TestTrace_ErrorsHideArguments(t *testing.T) {
+	spans := record(t)
+	c, _ := open(t)
+	before := len(spans.Ended())
+	fails := goredis.NewScript(`return redis.error_reply('ERR bad ' .. ARGV[1])`)
+	_ = c.RunScript(t.Context(), fails, nil, "hunter2").Err()
+	_ = c.Client().Do(t.Context(), "nosuch", "hunter2").Err()
+	_, _ = c.Client().Pipelined(t.Context(), func(p goredis.Pipeliner) error {
+		p.Do(t.Context(), "nosuch", "hunter2")
+		return nil
+	})
+	failed := 0
+	for _, s := range spans.Ended()[before:] {
+		text := s.Name() + s.Status().Description
+		if s.Status().Description != "" {
+			failed++
+		}
+		for _, e := range s.Events() {
+			for _, a := range e.Attributes {
+				text += " " + a.Value.String()
+			}
+		}
+		if strings.Contains(text, "hunter2") {
+			t.Errorf("got %s", text)
+		}
+	}
+	if failed < 3 {
+		t.Errorf("only %d spans say that they failed", failed)
 	}
 }

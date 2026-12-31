@@ -70,6 +70,7 @@ func newCache(cfg Config, log logger.Logger, o options) (*Cache, error) {
 		_ = client.Close()
 		return nil, fmt.Errorf("redis: traces: %w", err)
 	}
+	client.AddHook(hideHook{})
 	if err := redisotel.InstrumentMetrics(client); err != nil {
 		_ = client.Close()
 		return nil, fmt.Errorf("redis: metrics: %w", err)

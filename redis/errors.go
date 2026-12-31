@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	apierrors "github.com/juanMaAV92/go-utils/errors"
@@ -81,15 +82,48 @@ func translate(ctx context.Context, operation string, err error) error {
 
 // safeMessages are answers of Redis that never quote a key or an argument.
 var safeMessages = []string{
+	"NOSCRIPT ", // go-redis looks for it
 	"WRONGTYPE ", "WRONGPASS ", "NOAUTH ", "OOM ", "LOADING ", "READONLY ", "MISCONF ", "MASTERDOWN ",
 	"ERR value is not an integer or out of range", "ERR increment or decrement would overflow",
 }
 
-func safeMessage(text string) string {
-	for _, safe := range safeMessages {
-		if strings.HasPrefix(text, safe) {
-			return text
+func isSafe(text string) bool {
+	return slices.ContainsFunc(safeMessages, func(safe string) bool { return strings.HasPrefix(text, safe) })
+}
+
+// hideHook changes the errors of the server that may quote an argument, before the
+// traces see them. It has to be added after the one of the traces.
+type hideHook struct{}
+
+func (hideHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (hideHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error { return hide(next(ctx, cmd)) }
+}
+
+func (hideHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		err := hide(next(ctx, cmds))
+		for _, cmd := range cmds {
+			if e := cmd.Err(); e != nil {
+				cmd.SetErr(hide(e))
+			}
 		}
+		return err
+	}
+}
+
+func hide(err error) error {
+	answer, answered := errors.AsType[goredis.Error](err)
+	if !answered || errors.Is(err, goredis.Nil) || isSafe(answer.Error()) {
+		return err
+	}
+	return &hiddenError{"redis: " + safeMessage(answer.Error()), []error{err}}
+}
+
+func safeMessage(text string) string {
+	if isSafe(text) {
+		return text
 	}
 	code, _, _ := strings.Cut(text, " ")
 	return "the server answered " + code
