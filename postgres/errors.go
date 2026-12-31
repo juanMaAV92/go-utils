@@ -201,7 +201,8 @@ func describe(err error) string {
 }
 
 func (db *DB) logFailure(ctx context.Context, sql string, err error) {
-	if db.log == nil || errors.Is(err, ErrNotFound) {
+	// ErrBusy is not about this query, and in a spike there are thousands: whoever gets it decides.
+	if db.log == nil || errors.Is(err, ErrNotFound) || errors.Is(err, ErrBusy) {
 		return
 	}
 	args := []any{"error", err.Error(), "sql", shortSQL(sql)}

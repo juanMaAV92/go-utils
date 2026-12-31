@@ -118,7 +118,7 @@ byOwner := postgres.GroupBy(pets, func(p Pet) int64 { return p.OwnerID })
 | `ErrDuplicateRecord` | Restricción única | `Warning` |
 | `ErrConstraintViolation` | `CHECK`, `NOT NULL` o exclusión | `Warning` |
 | `ErrInvalidReference` | Llave foránea | `Warning` |
-| `ErrBusy` | No hubo conexión en `ACQUIRE_TIMEOUT`: todas ocupadas, o el servidor no responde. `web` responde 503 | `Error` |
+| `ErrBusy` | No hubo conexión en `ACQUIRE_TIMEOUT`: todas ocupadas, o el servidor no responde. `web` responde 503 | Solo el de `web` |
 | `ErrTxEnded`, `ErrNoTx` | Un `ctx` cuya transacción terminó, o sin transacción | `Error`, si era una consulta |
 | `*postgres.Error` | Todo lo que responde Postgres: `Code`, `Constraint`, `Table`, `Column` | Según el caso |
 

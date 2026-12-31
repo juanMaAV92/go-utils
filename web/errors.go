@@ -98,6 +98,9 @@ func logFailure(r *http.Request, s *state, log logger.Logger, status int, err er
 		slog.Default().ErrorContext(r.Context(), "request failed", args...)
 	case gone:
 		log.Warning(r.Context(), step, "the client left before the answer", args...)
+	case status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
+		// Too much load, or another service: this one works as it should.
+		log.Warning(r.Context(), step, "request failed", args...)
 	default:
 		log.Error(r.Context(), step, "request failed", args...)
 	}

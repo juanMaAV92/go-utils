@@ -116,7 +116,7 @@ CREATE FUNCTION complain(v text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE
 }
 
 func TestErrBusy(t *testing.T) {
-	db, _ := open(t, "", onePlace)
+	db, log := open(t, "", onePlace)
 	conn, err := db.pool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +125,9 @@ func TestErrBusy(t *testing.T) {
 	_, err = Exec(t.Context(), db, "SELECT 1")
 	if !errors.Is(err, ErrBusy) || web.ToErrorResponse(err).HttpCode != http.StatusServiceUnavailable {
 		t.Errorf("got %v", err)
+	}
+	if text := log.Text(); text != "" { // in a spike there are thousands, and the caller has the error
+		t.Errorf("got %s", text)
 	}
 }
 

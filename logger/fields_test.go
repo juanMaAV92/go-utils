@@ -196,3 +196,20 @@ func TestNew(t *testing.T) {
 		t.Error("New returned nil")
 	}
 }
+
+type id [2]byte
+
+func (i id) MarshalText() ([]byte, error) { return []byte("id-" + string(i[:])), nil }
+
+func TestValueWithText(t *testing.T) {
+	var buf bytes.Buffer
+	newTestLogger(&buf).Info(ctx, "s", "m", "user_id", id{'4', '2'}, "none", (*id)(nil))
+	if line := parseLog(t, &buf); line["user_id"] != "id-42" || line["none"] != nil {
+		t.Errorf("got %v", line)
+	}
+	buf.Reset()
+	newLogger(&buf, "svc", "local").Info(ctx, "s", "m", "user_id", id{'4', '2'})
+	if !strings.Contains(buf.String(), " user_id=id-42") {
+		t.Errorf("got %s", buf.String())
+	}
+}

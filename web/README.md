@@ -31,7 +31,8 @@ Hay un servicio completo en [`example_test.go`](example_test.go).
 | Un error después de empezar a responder | Lo que ya se envió | Igual que arriba |
 
 - La causa nunca llega al cliente, y las credenciales que contenga se ocultan en el log.
-- Si el cliente cerró la conexión, el fallo se registra como `Warning` y el log de acceso muestra 499.
+- Un 503 o un 504 se registra como `Warning`: es exceso de carga o el fallo de otro servicio, no un error de este.
+- Si el cliente cerró la conexión, el fallo también es un `Warning` y el log de acceso muestra 499.
 - `Mux` también responde en JSON los 404 y 405.
 
 ## Leer la petición

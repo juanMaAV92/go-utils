@@ -73,6 +73,18 @@ func TestWriteError_LogsCause(t *testing.T) {
 	}
 }
 
+// A 503 or a 504 is expected when there is too much load or another service fails: it must not
+// look like a bug of this one.
+func TestWriteError_Level(t *testing.T) {
+	for status, want := range map[int]logger.Level{500: logger.ErrorLevel, 502: logger.ErrorLevel, 503: logger.WarningLevel, 504: logger.WarningLevel} {
+		log := &logtest.Recorder{}
+		serve(failWith(log, errors.FromStatus(status)), "GET", "/", "")
+		if lines := log.Entries(); len(lines) != 1 || lines[0].Level != want {
+			t.Errorf("%d: got %+v", status, lines)
+		}
+	}
+}
+
 func TestWriteError_WithoutLogger(t *testing.T) {
 	var buf bytes.Buffer
 	old := slog.Default()
