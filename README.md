@@ -34,6 +34,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 - **web** (nuevo) — servidor sobre `net/http`, sin framework: handlers que devuelven `error`, middlewares, rutas de salud y apagado ordenado.
 - **httpclient** — ahora sobre `net/http`, sin Resty. Reintenta solo lo que es seguro repetir, decodifica JSON con tipos y ningún error muestra la URL ni el cuerpo.
 - **soap** (nuevo) — cliente SOAP 1.1 con faults, adjuntos MTOM y errores que dicen si la operación pudo haberse ejecutado.
+- **postgres** (nuevo) — SQL explícito con resultados tipados sobre pgx, transacciones entre repositorios y migraciones. Reemplaza `database/postgresql` y saca GORM.
 - **identity** — middleware estándar, para `web`, Echo o cualquier router.
 - **redact** (nuevo) — oculta credenciales en textos, structs y cuerpos JSON. El `logger` lo aplica a cada línea.
 - **retry**, **saga** y **pagination** (nuevos) — reintentos con espera creciente, pasos con compensación y paginación por página o por cursor.
@@ -51,8 +52,10 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | `testutil/http` | `testutil` |
 | `testutil/echo` | `web/echoadapter/echotest` |
 | `errors/echo`, `e.HTTPErrorHandler = echoerr.HTTPErrorHandler` | `web/echoadapter`, `e.HTTPErrorHandler = echoadapter.HTTPErrorHandler(log)` |
+| `database/postgresql` | `postgres`. **Leer ya no esconde las filas con borrado lógico y `Delete` borra de verdad**: ver la [tabla de equivalencias](postgres/README.md#pasar-de-databasepostgresql-gorm) |
 | `httpclient.Response.Headers["X"]` | `Headers.Get("X")`: es un `http.Header` |
 | `httpclient.WithRetryCount` reintentaba todo | `POST` y `PATCH` necesitan `WithRetrySafe()` |
+| El error de `httpclient` traía el cuerpo de la respuesta | Ya no, para no filtrar datos. Está en `StatusError.Body` |
 | `httpclient` guardaba las cookies | Solo con `WithCookieJar(jar)` |
 | Respuestas sin límite en `httpclient` | 64 MiB; se cambia con `WithMaxResponseBytes` |
 
@@ -83,7 +86,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 
 | Paquete | Descripción |
 |---|---|
-| [`database/postgresql`](database/postgresql/) | Wrapper de GORM con operaciones CRUD, paginación, transacciones y tracing OTel |
+| [`postgres`](postgres/) | SQL explícito con tipos, transacciones entre repositorios, filtros, paginación y migraciones. [`pgtest`](postgres/pgtest/) da una base por prueba |
 | [`cache/redis`](cache/redis/) | Cliente Redis con TTL, operaciones de sets, Pub/Sub y métricas OTel |
 | [`storage/s3`](storage/s3/) | Cliente S3: `GetObject`, `PutObject`, `DeleteObject`, `HeadObject` y generación de URLs firmadas |
 

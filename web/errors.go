@@ -20,6 +20,13 @@ const statusClientGone = 499
 
 var redactor = redact.New()
 
+// describesBody has the headers that a handler sets for its own body. They are wrong
+// once an error replaces it.
+var describesBody = []string{
+	"Content-Length", "Content-Encoding", "Content-Disposition", "Content-Language",
+	"Content-Range", "Accept-Ranges", "Etag", "Last-Modified",
+}
+
 // ToErrorResponse returns the *errors.ErrorResponse in the chain of err. Any other
 // error becomes a 500 with err as its cause.
 func ToErrorResponse(err error) *errors.ErrorResponse {
@@ -62,8 +69,8 @@ func writeError(w http.ResponseWriter, r *http.Request, log logger.Logger, err e
 		body = []byte(`{"code":"` + errors.StatusInternalServerErrorCode + `"}`)
 	}
 	h := w.Header()
-	for _, name := range []string{"Content-Length", "Content-Encoding", "Etag", "Last-Modified"} {
-		h.Del(name) // they described the response that failed
+	for _, name := range describesBody {
+		h.Del(name)
 	}
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")

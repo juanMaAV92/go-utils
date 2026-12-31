@@ -15,7 +15,7 @@ mux.Handle("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) error
 })
 
 srv := web.NewServer(":8080", mux, log)
-srv.OnClose("db", db.Close)
+srv.OnClose("db", db.Close) // cualquier func(ctx) error, como la de postgres
 err := srv.Run(ctx) // hasta SIGINT o SIGTERM
 ```
 
@@ -71,7 +71,7 @@ Por ruta: `CacheControl`, `BodyLimit`, `RateLimit` e `InternalKey`.
 
 ## Servidor
 
-Al recibir `SIGTERM`: `Ready` pasa a 503, espera `WithDrainDelay`, deja terminar las peticiones en curso (20 s) y cierra los recursos en orden inverso (10 s). Una segunda señal termina el proceso de inmediato; por eso, desde que empieza el apagado, un manejador propio de `SIGINT` o `SIGTERM` deja de recibirlas.
+Al recibir `SIGTERM`: `Ready` pasa a 503, espera `WithDrainDelay`, deja terminar las peticiones en curso (20 s) y cierra los recursos en orden inverso (10 s en total, y hasta 1 s más por cada recurso que falte cuando se agotan). Una segunda señal termina el proceso de inmediato; por eso, desde que empieza el apagado, un manejador propio de `SIGINT` o `SIGTERM` deja de recibirlas.
 
 Los tiempos límite tienen valores por defecto. `WithWriteTimeout`, 60 s, también corta descargas largas: súbelo si envías archivos grandes.
 

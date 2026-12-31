@@ -115,15 +115,23 @@ func TestHandler_ClientGone(t *testing.T) {
 }
 
 func TestWriteError_DropsHeadersOfTheFailedResponse(t *testing.T) {
+	described := []string{"Content-Encoding", "Content-Disposition", "Content-Language", "Content-Range", "Accept-Ranges"}
 	m := NewMux(&logtest.Recorder{})
 	m.Handle("GET /", func(w http.ResponseWriter, _ *http.Request) error {
 		w.Header().Set("Content-Length", "999")
 		w.Header().Set("ETag", `"x"`)
-		w.Header().Set("Content-Encoding", "gzip")
+		for _, name := range described {
+			w.Header().Set(name, "x")
+		}
 		return errors.ErrNotFound()
 	})
 	h := serve(m, "GET", "/", "").Header()
-	if h.Get("Content-Length") == "999" || h.Get("ETag") != "" || h.Get("Content-Encoding") != "" {
+	if h.Get("Content-Length") == "999" || h.Get("ETag") != "" {
 		t.Errorf("got %v", h)
+	}
+	for _, name := range described {
+		if h.Get(name) != "" {
+			t.Errorf("%s is still there", name)
+		}
 	}
 }
