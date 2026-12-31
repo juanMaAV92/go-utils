@@ -20,6 +20,7 @@ cfg, err := env.Load[Config]()
 - El error nombra la variable, pero nunca muestra su valor: podría ser una contraseña.
 - Una variable en blanco cuenta como ausente.
 - Un valor por defecto mal escrito falla siempre, aunque la variable esté definida.
+- Si un campo tiene etiquetas `env` que `Load` no puede llenar, como las de un puntero a struct, devuelve un error en vez de ignorarlas.
 - `env.WithPrefix("ORDERS")` antepone `ORDERS_` a todas, para tener varias bases, colas o cachés del mismo tipo.
 
 Tipos: `string`, `bool`, enteros, flotantes, `time.Duration`, `[]string`, cualquier `encoding.TextUnmarshaler` y punteros a ellos. Un puntero queda en `nil` si la variable falta, lo que permite distinguir "ausente" de "cero".

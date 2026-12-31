@@ -93,7 +93,7 @@ func TestIsSensitive(t *testing.T) {
 			t.Errorf("%q should be sensitive", k)
 		}
 	}
-	for _, k := range []string{"", "token_count", "user", "passwords_policy", "_", strings.Repeat("password", 50)} {
+	for _, k := range []string{"", "token_count", "user", "passwords_policy", "_", strings.Repeat("password", 50) + "x"} {
 		if r.IsSensitive(k) {
 			t.Errorf("%q should not be sensitive", k)
 		}
@@ -312,7 +312,8 @@ func TestValue_HidesJSONDashFields(t *testing.T) {
 // Logs often carry text sent by a client, so no input may take quadratic time.
 func TestString_HostileInputIsLinear(t *testing.T) {
 	r := New()
-	for _, unit := range []string{"token=", "://a:b", `"token":`, `"token":{`, `token="`, `\`, `"`, "=", `token=\"`, "token=a,"} {
+	for _, unit := range []string{"token=", "://a:b", `"token":`, `"token":{`, `token="`, `\`, `"`, "=", `token=\"`, "token=a,",
+		"token:", "token: ", "token: a ", "password= ", "authorization=a ", "cookie=a=", "Authorization: Bearer ", "Authorization: Digest a=", "x token: a b "} {
 		in := strings.Repeat(unit, 512<<10/len(unit))
 		start := time.Now()
 		r.String(in)

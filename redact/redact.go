@@ -28,6 +28,7 @@ type Redactor struct {
 
 // New returns a Redactor for DefaultKeys plus extraKeys, such as "email".
 // Names ignore case, '_' and '-': access_token, accessToken and Access-Token are the same.
+// Default names also match at the end of a longer one, such as DB_PASSWORD; extraKeys do not.
 func New(extraKeys ...string) *Redactor {
 	return &Redactor{keys: newKeySet(extraKeys)}
 }
@@ -35,8 +36,8 @@ func New(extraKeys ...string) *Redactor {
 // IsSensitive reports whether the value of a field with this name must be hidden.
 func (r *Redactor) IsSensitive(key string) bool { return r.keys.match(key) }
 
-// String hides the values of key=value and "key": value pairs, even in truncated
-// JSON, and the password in scheme://user:password@host. The rest stays the same.
+// String hides the values of key=value, key: value and "key": value pairs, even in
+// truncated JSON, and the password in scheme://user:password@host. The rest stays the same.
 func (r *Redactor) String(s string) string {
 	if start := skipSpace(s, 0); start < len(s) && (s[start] == '{' || s[start] == '[') && json.Valid([]byte(s)) {
 		return r.scanJSON(s)

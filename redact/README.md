@@ -18,8 +18,9 @@ Un `Redactor` no cambia después de creado: crea uno y compártelo entre gorouti
 
 ## Qué oculta
 
-- El valor de un campo **por su nombre**. No distingue mayúsculas, `_` ni `-`: `access_token`, `accessToken` y `Access-Token` son el mismo. También reconoce `db.password` y `user[password]`.
+- El valor de un campo **por su nombre**. No distingue mayúsculas, `_` ni `-`: `access_token`, `accessToken` y `Access-Token` son el mismo. También reconoce `db.password` y `user[password]`, y los nombres por defecto al final de uno más largo: `DB_PASSWORD`, `stripeApiKey`, `X-Auth-Token`.
 - Por defecto: contraseñas, tokens, secretos, llaves de API y privadas, cookies, `Authorization`, ids de sesión y firmas de AWS. La lista completa está en `redact.DefaultKeys()`.
+- Los pares sin comillas `llave=valor` y `llave: valor`: cabeceras HTTP, YAML y la salida de `%+v`.
 - La contraseña de `esquema://usuario:clave@host`.
 
 | Método | Si no se puede analizar |
@@ -32,7 +33,9 @@ Un `Redactor` no cambia después de creado: crea uno y compártelo entre gorouti
 
 - Una credencial suelta en una frase: `el token abc123 venció`. No hay un nombre de campo que la delate.
 - Datos personales, como el email o el documento. Agrégalos en `New`.
-- Un nombre que solo contiene una palabra sensible: `token_count` no se oculta.
+- `llave: valor` dentro de una frase, porque es igual a un mensaje de error: `invalid token: expired` y `password: must have 8 characters` quedan intactos, y `falló con password: abc` también. Las cabeceras, como `Authorization:` o `X-Api-Key:`, sí se ocultan dentro de una frase.
+- Un nombre con la palabra sensible al comienzo o en medio: `token_count` no se oculta.
+- Un nombre tuyo al final de otro: `New("email")` no oculta `user_email`. Agrega los dos.
 - Listas del tipo `{"name":"password","value":"abc"}`.
 
 Ante la duda oculta de más: con comillas sin cerrar puede tapar también el texto que sigue.

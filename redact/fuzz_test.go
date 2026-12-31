@@ -14,7 +14,7 @@ const (
 	markerCut = "ZQSEC"
 )
 
-var fuzzKeys = []string{"password", "accessToken", "X-Api-Key", "client_secret", "Authorization"}
+var fuzzKeys = []string{"password", "accessToken", "X-Api-Key", "client_secret", "Authorization", "DB_PASSWORD", "stripeApiKey"}
 
 func fuzzKey(n uint8) string { return fuzzKeys[int(n)%len(fuzzKeys)] }
 
@@ -37,6 +37,11 @@ func FuzzString(f *testing.F) {
 			noise + " " + fuzzKey(key) + `="` + marker + ` ` + marker + `"`,
 			noise + ` {"` + fuzzKey(key) + `":"` + marker + `"} `,
 			"/p?" + fuzzKey(key) + "=" + marker + "&" + noise,
+			noise + "\n" + fuzzKey(key) + ": " + marker,
+			noise + " X-Auth-Token: " + marker + " " + noise,
+			noise + "\nAuthorization: Bearer " + marker + "\n" + noise,
+			noise + " {" + fuzzKey(key) + ":" + marker + "}",
+			noise + " " + fuzzKey(key) + "= " + marker,
 		} {
 			if out := r.String(in); strings.Contains(out, markerCut) {
 				t.Errorf("String leaks\n in  %q\n out %q", in, out)

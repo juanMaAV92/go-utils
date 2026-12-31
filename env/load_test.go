@@ -191,3 +191,50 @@ func TestLoad_RejectsBadStruct(t *testing.T) {
 		})
 	}
 }
+
+type hiddenConfig struct {
+	Key string `env:"KEY,required"`
+}
+
+func TestLoad_EmbeddedUnexportedStruct(t *testing.T) {
+	type config struct{ hiddenConfig }
+	if _, err := Load[config](); err == nil || !strings.Contains(err.Error(), "KEY") {
+		t.Errorf("got %v, want an error that names KEY", err)
+	}
+	t.Setenv("KEY", "a")
+	if got, err := Load[config](); err != nil || got.Key != "a" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+// Tags that Load cannot reach must not be skipped in silence.
+func TestLoad_RejectsUnreachableTags(t *testing.T) {
+	type tree struct {
+		Next *tree
+		Key  string `env:"KEY"`
+	}
+	check := func(field string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("got %v, want an error that names %s", err, field)
+		}
+	}
+	_, err := Load[struct{ DB *hiddenConfig }]()
+	check("DB", err)
+	_, err = Load[struct{ db hiddenConfig }]()
+	check("db", err)
+	_, err = Load[struct{ List []hiddenConfig }]()
+	check("List", err)
+	_, err = Load[struct{ *hiddenConfig }]()
+	check("hiddenConfig", err)
+	_, err = Load[tree]()
+	check("Next", err)
+
+	type plain struct {
+		Next *plain
+		Log  *slog.Logger
+	}
+	if _, err := Load[plain](); err != nil {
+		t.Errorf("a pointer without tags inside is fine, got %v", err)
+	}
+}

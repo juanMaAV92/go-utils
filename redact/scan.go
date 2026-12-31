@@ -72,8 +72,8 @@ func (r *Redactor) scanText(s string) string {
 func (r *Redactor) secretAt(s string, i int) (quote string, from, to int) {
 	switch s[i] {
 	case '=':
-		if r.equalsKey(s, i) {
-			from, to = equalsValue(s, i)
+		if key, ok := r.equalsKey(s, i); ok {
+			from, to = equalsValue(s, i, key)
 			return "", from, to
 		}
 	case ':':
@@ -82,6 +82,10 @@ func (r *Redactor) secretAt(s string, i int) (quote string, from, to int) {
 				return "", from, to
 			}
 			break
+		}
+		if i > 0 && isKeyByte(s[i-1]) {
+			from, to = r.plainPair(s, i)
+			return "", from, to
 		}
 		if quote, ok := r.quotedKey(s, i); ok {
 			if from, to = colonValue(s, i); to > from {
@@ -134,8 +138,8 @@ func unquote(raw string) string {
 	return out
 }
 
-// equalsKey reports whether the key before the '=' at i is sensitive.
-func (r *Redactor) equalsKey(s string, i int) bool {
+// equalsKey returns the key before the '=' at i, if it is sensitive.
+func (r *Redactor) equalsKey(s string, i int) (key string, ok bool) {
 	end := i
 	for end > 0 && s[end-1] == ' ' {
 		end--
@@ -144,13 +148,20 @@ func (r *Redactor) equalsKey(s string, i int) bool {
 		end--
 		end -= backslashes(s, 0, end)
 	}
-	start := end
+	key, _, ok = r.keyBefore(s, end)
+	return key, ok
+}
+
+// keyBefore returns the unquoted key that ends at end and where it starts, if it
+// is sensitive.
+func (r *Redactor) keyBefore(s string, end int) (key string, start int, ok bool) {
+	start = end
 	for start > 0 && end-start < maxLookBack && isKeyByte(s[start-1]) {
 		start--
 	}
-	key := s[start:end]
+	key = s[start:end]
 	if key == "" {
-		return false
+		return "", start, false
 	}
 	if strings.Contains(key, "%") {
 		if dec, err := url.QueryUnescape(key); err == nil {
@@ -158,29 +169,102 @@ func (r *Redactor) equalsKey(s string, i int) bool {
 		}
 	}
 	if r.keys.match(key) {
-		return true
+		return key, start, true
 	}
 	// Inside a JSON string the key may follow an escape: \u0026token= or \ntoken=.
 	if start == 0 || s[start-1] != '\\' {
-		return false
+		return "", start, false
 	}
 	switch {
 	case key[0] == 'u' && len(key) > 5:
-		return r.keys.match(key[5:])
+		key = key[5:]
 	case strings.IndexByte("nrtbf", key[0]) >= 0:
-		return r.keys.match(key[1:])
+		key = key[1:]
+	default:
+		return "", start, false
+	}
+	return key, start, r.keys.match(key)
+}
+
+// equalsValue returns the bounds of the value after the '=' at i.
+func equalsValue(s string, i int, key string) (from, to int) {
+	from = skipBlank(s, i+1)
+	if from > i+1 && s[i-1] != ' ' && pairAt(s, from, "=") { // password= user=ana
+		return i + 1, i + 1
+	}
+	return valueAt(s, i, from, key)
+}
+
+// plainPair returns the bounds of the value in an unquoted "key: value", as in
+// HTTP headers, YAML and the output of %+v. Prose such as "invalid token: expired"
+// looks the same, so with a space after the ':' the text around it decides.
+// Without a value, to is -1.
+func (r *Redactor) plainPair(s string, i int) (from, to int) {
+	key, start, ok := r.keyBefore(s, i)
+	if !ok {
+		return 0, -1
+	}
+	from = skipBlank(s, i+1)
+	if from == len(s) || s[from] == '\n' || s[from] == '\r' {
+		return 0, -1
+	}
+	from, to = valueAt(s, i, from, key)
+	switch {
+	case to <= from:
+		return 0, -1
+	case from == i+1, isHeader(key), isScheme(firstWord(s[from:to])):
+		return from, to
+	case afterProse(s, start), !isQuote(s[from]) && !isCompound(key) && beforeProse(s, to):
+		return 0, -1
+	}
+	return from, to
+}
+
+// isHeader reports whether key is written like an HTTP header.
+func isHeader(key string) bool {
+	if strings.Contains(key, "-") {
+		return true
+	}
+	for _, name := range []string{"authorization", "cookie"} {
+		if endsWithFold(key, name) && isUpper(key[len(key)-len(name)]) {
+			return true
+		}
 	}
 	return false
 }
 
-// equalsValue returns the bounds of the value after the '=' at i.
-func equalsValue(s string, i int) (from, to int) {
-	from = i + 1
-	if i > 0 && s[i-1] == ' ' {
-		for from < len(s) && s[from] == ' ' {
-			from++
+// isCompound reports whether key has several words, which prose does not use.
+func isCompound(key string) bool {
+	for i := 1; i < len(key); i++ {
+		if !isWord(key[i]) || startsWord(key, i) && !isUpper(key[i-1]) {
+			return true
 		}
 	}
+	return false
+}
+
+// afterProse reports whether a word comes before the key that starts at start.
+func afterProse(s string, start int) bool {
+	i := start
+	for i > 0 && s[i-1] == ' ' {
+		i--
+	}
+	if i == 0 || i == start {
+		return false
+	}
+	c := s[i-1]
+	return isWord(c) && c != '-' || strings.IndexByte(":.)\"'", c) >= 0
+}
+
+// beforeProse reports whether more words, and not another pair, follow the value
+// that ends at end.
+func beforeProse(s string, end int) bool {
+	next := skipBlank(s, end)
+	return next > end && next < len(s) && isWord(s[next]) && !pairAt(s, next, "=:")
+}
+
+// valueAt returns the bounds of the value at from, for the separator at i.
+func valueAt(s string, i, from int, key string) (int, int) {
 	if from == len(s) {
 		return from, from
 	}
@@ -194,17 +278,26 @@ func equalsValue(s string, i int) (from, to int) {
 		}
 		return from, stringEnd(s, q+1, s[q], n)
 	}
-	to = bareEnd(s, from)
-	if isScheme(s[from:to]) {
-		next := to
-		for next < len(s) && s[next] == ' ' {
-			next++
-		}
-		if next > to {
-			to = bareEnd(s, next)
-		}
+	to := bareEnd(s, from, false)
+	if s[from] == '[' || s[from] == '{' {
+		return from, to
 	}
-	return from, to
+	word := s[from:to]
+	if endsWithFold(key, "cookie") && strings.Contains(word, "=") { // a=1; b=2
+		return from, bareEnd(s, from, true)
+	}
+	auth := endsWithFold(key, "authorization")
+	next := skipBlank(s, to)
+	if next == to || !isScheme(word) && (!auth || !looksLikeScheme(word)) {
+		return from, to
+	}
+	if auth && pairAt(s, next, "=") {
+		if isScheme(word) || isUpper(word[0]) { // Digest username="u", response="r"
+			return from, bareEnd(s, from, true)
+		}
+		return from, to
+	}
+	return from, bareEnd(s, next, false)
 }
 
 // closesOuter tells whether the quote at q ends the surrounding text, as in
@@ -216,16 +309,18 @@ func closesOuter(s string, i, q int) bool {
 	return strings.Count(s[max(0, i-maxLookBack):i], s[q:q+1])%2 == 1
 }
 
-// bareEnd returns the end of an unquoted value that starts at from.
-func bareEnd(s string, from int) int {
+// bareEnd returns the end of an unquoted value that starts at from. With line
+// the value may have spaces and runs to the end of the line.
+func bareEnd(s string, from int, line bool) int {
 	i := from
 	if i < len(s) && (s[i] == '{' || s[i] == '[') {
 		i = balancedEnd(s, i)
 	}
+	closed := i
 loop:
 	for ; i < len(s); i++ {
 		switch c := s[i]; {
-		case c <= ' ' || c == '&':
+		case c == '\n' || c == '\r' || !line && (c <= ' ' || c == '&'):
 			break loop
 		case c == '"':
 			if closesOuter(s, i, i) {
@@ -247,13 +342,13 @@ loop:
 				next = stringEnd(s, next+1, '"', next-i)
 			}
 			i = next - 1
-		case (c == ',' || c == ';') && pairAhead(s, i+1):
+		case !line && (c == ',' || c == ';') && pairAhead(s, i+1):
 			break loop
 		}
 	}
 	// Punctuation at the end belongs to the text: "(token=abc), retrying".
 	end := i
-	for end > from && s[from:end] != Placeholder && strings.IndexByte(",;)]}>'", s[end-1]) >= 0 {
+	for end > closed && strings.IndexByte(",;)]}>'", s[end-1]) >= 0 {
 		end--
 	}
 	if end == from {
@@ -270,9 +365,48 @@ func pairAhead(s string, i int) bool {
 	return i > start && i < len(s) && s[i] == '='
 }
 
+// pairAt reports whether a pair such as user=ana starts at i. Base64 may end in
+// '=', so the separator needs a value after it.
+func pairAt(s string, i int, separators string) bool {
+	start := i
+	for i < len(s) && i-start < maxLookBack && isKeyByte(s[i]) {
+		i++
+	}
+	if i == start || i == len(s) || strings.IndexByte(separators, s[i]) < 0 {
+		return false
+	}
+	return s[i] == ':' || i+1 < len(s) && s[i+1] > ' ' && s[i+1] != '='
+}
+
 func isScheme(s string) bool {
-	return strings.EqualFold(s, "bearer") || strings.EqualFold(s, "basic") ||
-		strings.EqualFold(s, "digest") || strings.EqualFold(s, "negotiate")
+	for _, scheme := range []string{"bearer", "basic", "digest", "negotiate"} {
+		if strings.EqualFold(s, scheme) {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeScheme accepts schemes that are not in isScheme, such as Token.
+func looksLikeScheme(s string) bool {
+	if strings.HasPrefix(s, "AWS4-") {
+		return true
+	}
+	for i := range len(s) {
+		if c := s[i] | 0x20; (c < 'a' || c > 'z') && s[i] != '-' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func firstWord(s string) string {
+	word, _, _ := strings.Cut(s, " ")
+	return word
+}
+
+func endsWithFold(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 // quotedKey reports whether the ':' at i follows a sensitive quoted key, and
@@ -410,6 +544,13 @@ func backslashes(s string, low, i int) int {
 
 func skipSpace(s string, i int) int {
 	for i < len(s) && isSpace(s[i]) {
+		i++
+	}
+	return i
+}
+
+func skipBlank(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
 		i++
 	}
 	return i

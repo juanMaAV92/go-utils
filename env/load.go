@@ -67,11 +67,36 @@ func loadStruct(v reflect.Value, prefix string) []error {
 			if err := loadField(v.Field(i), field, tag, prefix); err != nil {
 				errs = append(errs, err)
 			}
-		case field.IsExported() && field.Type.Kind() == reflect.Struct:
+		case (field.IsExported() || field.Anonymous) && field.Type.Kind() == reflect.Struct:
 			errs = append(errs, loadStruct(v.Field(i), joinPrefix(prefix, field.Tag.Get("envPrefix")))...)
+		case hasTags(field.Type, map[reflect.Type]bool{}):
+			errs = append(errs, fmt.Errorf("env: Load cannot fill field %s.%s: use an exported struct, not a pointer or a list", v.Type(), field.Name))
 		}
 	}
 	return errs
+}
+
+// hasTags reports whether there are env tags inside t, looking through pointers
+// and lists. seen stops recursive types.
+func hasTags(t reflect.Type, seen map[reflect.Type]bool) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		return hasTags(t.Elem(), seen)
+	case reflect.Struct:
+	default:
+		return false
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if _, ok := field.Tag.Lookup("env"); ok || hasTags(field.Type, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 func loadField(v reflect.Value, field reflect.StructField, tag, prefix string) error {
