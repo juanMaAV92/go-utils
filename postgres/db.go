@@ -56,6 +56,7 @@ func New(ctx context.Context, cfg Config, log logger.Logger, opts ...Option) (*D
 	if err != nil {
 		return nil, err
 	}
+	poolConfig.ConnConfig.Tracer = newTracer(cfg, log)
 	for _, fn := range o.pool {
 		fn(poolConfig)
 	}
