@@ -1,6 +1,6 @@
 # errors
 
-Errores HTTP con código y mensajes, listos para responder como JSON. El núcleo no depende de ningún framework; la integración con Echo está en `errors/echo`.
+Errores HTTP con código y mensajes, listos para responder como JSON. El núcleo no depende de ningún framework; la integración con Echo está en [`web/echoadapter`](../web/echoadapter/).
 
 ```go
 import apperrors "github.com/juanMaAV92/go-utils/errors"
@@ -48,10 +48,12 @@ No pongas `err.Error()` como mensaje: los mensajes sí llegan al cliente.
 
 Cada llamada devuelve un error nuevo. `WithMessage`, `WithMessages` y `WithCause` devuelven una copia y no cambian el original.
 
-## Echo
+`FromStatus(estado)` devuelve el error predefinido de un estado HTTP.
+
+## Responder
+
+`web.Mux` y `web.WriteError` responden con este JSON y registran la causa de un 5xx. Con Echo:
 
 ```go
-import echoerr "github.com/juanMaAV92/go-utils/errors/echo"
-
-e.HTTPErrorHandler = echoerr.HTTPErrorHandler
+e.HTTPErrorHandler = echoadapter.HTTPErrorHandler(log)
 ```

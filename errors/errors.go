@@ -3,6 +3,7 @@ package errors
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 // ErrorResponse is a structured HTTP error that implements the error interface.
@@ -25,6 +26,9 @@ func New(httpCode int, code string, messages []string) *ErrorResponse {
 }
 
 func (e *ErrorResponse) Error() string {
+	if e == nil {
+		return "nil *errors.ErrorResponse"
+	}
 	s := fmt.Sprintf("HTTP_STATUS=%d CODE=%s MESSAGES=%v", e.HttpCode, e.Code, e.Messages)
 	if e.cause != nil {
 		s += " CAUSE=" + e.cause.Error()
@@ -33,7 +37,15 @@ func (e *ErrorResponse) Error() string {
 }
 
 // Unwrap returns the cause, so errors.Is and errors.As can reach it.
-func (e *ErrorResponse) Unwrap() error { return e.cause }
+//
+// Like Error, it accepts a nil e: a function that returns a nil *ErrorResponse as
+// an error gives a value that is not nil.
+func (e *ErrorResponse) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
 
 func (e *ErrorResponse) ErrorCode() string       { return e.Code }
 func (e *ErrorResponse) ErrorMessages() []string { return e.Messages }
@@ -114,6 +126,43 @@ func ErrBadGateway(messages ...string) *ErrorResponse {
 
 func ErrServiceUnavailable(messages ...string) *ErrorResponse {
 	return &ErrorResponse{HttpCode: http.StatusServiceUnavailable, Code: StatusServiceUnavailableCode, Messages: defaultMessages(messages, "service unavailable")}
+}
+
+// FromStatus returns the predefined error of an HTTP status. One without its own
+// has the number as its code.
+func FromStatus(httpCode int) *ErrorResponse {
+	switch httpCode {
+	case http.StatusBadRequest:
+		return ErrBadRequest()
+	case http.StatusUnauthorized:
+		return ErrUnauthorized()
+	case http.StatusForbidden:
+		return ErrForbidden()
+	case http.StatusNotFound:
+		return ErrNotFound()
+	case http.StatusMethodNotAllowed:
+		return ErrMethodNotAllowed()
+	case http.StatusRequestTimeout:
+		return ErrRequestTimeout()
+	case http.StatusConflict:
+		return ErrConflict()
+	case http.StatusRequestEntityTooLarge:
+		return ErrRequestEntityTooLarge()
+	case http.StatusUnsupportedMediaType:
+		return ErrUnsupportedMediaType()
+	case http.StatusUnprocessableEntity:
+		return ErrUnprocessable()
+	case http.StatusTooManyRequests:
+		return ErrTooManyRequests()
+	case http.StatusInternalServerError:
+		return ErrInternalServer()
+	case http.StatusBadGateway:
+		return ErrBadGateway()
+	case http.StatusServiceUnavailable:
+		return ErrServiceUnavailable()
+	default:
+		return New(httpCode, strconv.Itoa(httpCode), []string{http.StatusText(httpCode)})
+	}
 }
 
 func defaultMessages(provided []string, fallback string) []string {

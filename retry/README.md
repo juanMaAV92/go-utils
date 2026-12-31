@@ -32,4 +32,6 @@ Un error propio puede decidirlo con un método:
 func (e *StatusError) Retryable() bool { return retry.IsTransientStatus(e.Code) }
 ```
 
+Con `RetryAfter() time.Duration`, el error fija la espera mínima, como la cabecera `Retry-After`. Si pide más que `MaxDelay`, `Do` devuelve el error sin esperar.
+
 `IsTransientStatus` acepta 408, 429, 502, 503 y 504.
