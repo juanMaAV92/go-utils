@@ -34,21 +34,6 @@ func open(t testing.TB, change ...func(*Config)) (*Cache, *logtest.Recorder) {
 	return c, log
 }
 
-// broken returns a Cache whose server is not there.
-func broken(t testing.TB) (*Cache, *logtest.Recorder) {
-	t.Helper()
-	l := listen(t)
-	host, port := split(t, l)
-	_ = l.Close()
-	log := &logtest.Recorder{}
-	c, err := newCache(Config{Host: host, Port: port}.withDefaults(), log, options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close(context.Background()) })
-	return c, log
-}
-
 func listen(t testing.TB) net.Listener {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
