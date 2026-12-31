@@ -46,7 +46,11 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      aws:
+        image: floci/floci:2.8.0
+        ports: ['4566:4566']
     env:
+      TEST_AWS_ENDPOINT: http://localhost:4566
       TEST_REDIS_ADDR: localhost:6379
       TEST_POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
@@ -55,6 +59,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: go build ./...
+      - run: curl -sf --retry 30 --retry-delay 1 --retry-all-errors "$TEST_AWS_ENDPOINT/_localstack/health"
       - run: go test ./... -race -coverprofile=coverage.out -covermode=atomic -coverpkg=./...
 
   vuln:

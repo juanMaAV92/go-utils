@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-juanmaav92.github.io-6ee7a8)](https://juanmaav92.github.io/go-utils)
 
-Librería de utilidades en Go para construir microservicios en AWS. Módulo único, patrones consistentes en todos los paquetes: `ConfigFromEnv`, diseño guiado por interfaces y trazabilidad distribuida con OpenTelemetry.
+Librería de utilidades en Go para construir microservicios en AWS. Módulo único, patrones consistentes en todos los paquetes: `ConfigFromEnv`, errores que se pueden distinguir y trazabilidad distribuida con OpenTelemetry.
 
 > Documentación interactiva: **https://juanmaav92.github.io/go-utils**
 >
@@ -37,6 +37,8 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 - **postgres** (nuevo) — SQL explícito con resultados tipados sobre pgx, transacciones entre repositorios y migraciones. Reemplaza `database/postgresql` y saca GORM.
 - **redis** — lecturas con tipos, `GetOrSet` que calcula una sola vez, invalidación por grupos y límite de peticiones entre instancias. Reemplaza `cache/redis`.
 - **sessions** (nuevo) — sesiones de usuario con vencimiento por inactividad y total, y cierre de todas a la vez.
+- **sqs** — un solo paquete con productor y consumidor. El consumidor renueva la reserva de cada mensaje mientras trabaja, borra por lotes, respeta el orden FIFO y sobrevive a un `panic`. Reemplaza `messaging/sqs`.
+- **sns**, **scheduler**, **s3** y **jwt** — salen de `messaging/`, `storage/` y `security/`. Errores que se pueden distinguir, copia de objetos, URLs firmadas con sus cabeceras y rotación de llaves.
 - **identity** — middleware estándar, para `web`, Echo o cualquier router.
 - **redact** (nuevo) — oculta credenciales en textos, structs y cuerpos JSON. El `logger` lo aplica a cada línea.
 - **retry**, **saga** y **pagination** (nuevos) — reintentos con espera creciente, pasos con compensación y paginación por página o por cursor.
@@ -56,6 +58,11 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | `errors/echo`, `e.HTTPErrorHandler = echoerr.HTTPErrorHandler` | `web/echoadapter`, `e.HTTPErrorHandler = echoadapter.HTTPErrorHandler(log)` |
 | `database/postgresql` | `postgres`. **Leer ya no esconde las filas con borrado lógico y `Delete` borra de verdad**: ver la [tabla de equivalencias](postgres/README.md#pasar-de-databasepostgresql-gorm) |
 | `cache/redis` | `redis`: ver la [tabla de equivalencias](redis/README.md#pasar-de-cacheredis) |
+| `messaging/sqs/...` | `sqs`. **`WAIT_TIME_SECONDS` pasa a `WAIT_TIME` y los tiempos llevan unidad (`30s`)**, y hace falta el permiso `sqs:ChangeMessageVisibility`: ver la [tabla](sqs/README.md#pasar-de-messagingsqs) |
+| `messaging/sns/...` | `sns`: ver la [tabla](sns/README.md#pasar-de-messagingsns) |
+| `messaging/scheduler` | `scheduler`: ver la [tabla](scheduler/README.md#pasar-de-messagingscheduler) |
+| `storage/s3` | `s3`: ver la [tabla](s3/README.md#pasar-de-storages3) |
+| `security/jwt` | `jwt`: ver la [tabla](jwt/README.md#pasar-de-securityjwt) |
 | `httpclient.Response.Headers["X"]` | `Headers.Get("X")`: es un `http.Header` |
 | `httpclient.WithRetryCount` reintentaba todo | `POST` y `PATCH` necesitan `WithRetrySafe()` |
 | El error de `httpclient` traía el cuerpo de la respuesta | Ya no, para no filtrar datos. Está en `StatusError.Body` |
@@ -83,7 +90,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | [`timeutil`](timeutil/) | Utilidades para fechas: tipo `Date` (`AAAA-MM-DD`), formateo y conversión a punteros |
 | [`httpclient`](httpclient/) | Cliente HTTP con JSON tipado, reintentos seguros, trazas y logs sin credenciales |
 | [`soap`](soap/) | Cliente SOAP 1.1 con faults y adjuntos MTOM |
-| [`security/jwt`](security/jwt/) | Generación y validación de tokens JWT RS256 con claims genéricos |
+| [`jwt`](jwt/) | Firma y validación de tokens RS256 con claims propios y rotación de llaves |
 
 ### Infraestructura
 
@@ -92,15 +99,15 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | [`postgres`](postgres/) | SQL explícito con tipos, transacciones entre repositorios, filtros, paginación y migraciones. [`pgtest`](postgres/pgtest/) da una base por prueba |
 | [`redis`](redis/) | Caché con lecturas tipadas, grupos, conjuntos, Pub/Sub y [límite de peticiones](redis/ratelimit/). [`redistest`](redis/redistest/) da llaves propias por prueba |
 | [`sessions`](sessions/) | Sesiones de usuario en Redis: crear, renovar, listar y cerrar una o todas |
-| [`storage/s3`](storage/s3/) | Cliente S3: `GetObject`, `PutObject`, `DeleteObject`, `HeadObject` y generación de URLs firmadas |
+| [`s3`](s3/) | Objetos en S3: guardar, leer, copiar, borrar y firmar URLs |
 
 ### Mensajería
 
 | Paquete | Descripción |
 |---|---|
-| [`messaging/sqs`](messaging/sqs/) | Cliente SQS: productor (envío simple/batch) y consumidor (worker pool con desempaquetado de SNS) |
-| [`messaging/sns`](messaging/sns/) | Productor SNS con propagación de contexto de trazas W3C en atributos |
-| [`messaging/scheduler`](messaging/scheduler/) | EventBridge Scheduler: ejecuciones únicas de Lambda, ventanas flexibles y política de reintento |
+| [`sqs`](sqs/) | Productor por lotes y consumidor que renueva, borra por lotes, respeta FIFO y se apaga sin perder trabajo |
+| [`sns`](sns/) | Productor con la traza en los atributos |
+| [`scheduler`](scheduler/) | Ejecuciones únicas de una Lambda con EventBridge Scheduler |
 
 ### Servidor y pruebas
 
@@ -117,7 +124,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 
 - **Observabilidad nativa** — cada paquete emite spans de OpenTelemetry; el logger inyecta `trace_id`/`span_id` automáticamente desde el contexto.
 - **ConfigFromEnv(prefix)** — patrón consistente en todos los paquetes de AWS; el prefijo aísla las variables de entorno por instancia del cliente.
-- **Guiado por interfaces** — expone interfaces con implementaciones no exportadas; las interfaces facilitan mocks en pruebas unitarias sin interactuar con AWS real.
+- **Tipos concretos** — cada paquete devuelve un struct; tu código define la interfaz con los pocos métodos que usa, y así es fácil de probar.
 - **Sin credenciales fijas** — todos los paquetes de AWS usan la cadena de credenciales estándar (variables de entorno, archivo config, IAM roles).
 
 ---
