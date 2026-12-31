@@ -26,5 +26,6 @@ Permiso de IAM: `sns:Publish`. Con una llave propia de KMS, también `kms:Genera
 | `messaging/sns`, `messaging/sns/producer` | `sns` |
 | `sns.NewClient(ctx, cfg, log)` | `sns.NewClient(ctx, cfg)` |
 | `producer.New`, `producer.ConfigFromEnv` | `sns.NewProducer`, `sns.ProducerConfigFromEnv` |
+| Interfaz `Producer` | Es un struct: si la simulabas en pruebas, define la interfaz en tu código |
 
 Las variables de entorno no cambian.

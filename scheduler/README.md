@@ -35,6 +35,7 @@ El servicio: `scheduler:CreateSchedule`, `scheduler:GetSchedule`, `scheduler:Upd
 | Un nombre con caracteres no válidos o una ventana fuera de rango los rechazaba AWS | Error antes de llamar |
 | Una programación ejecutada seguía en AWS, con su nombre ocupado | Se borra sola, salvo con `KeepAfterCompletion` |
 | `RetryPolicy{MaxAttempts: 0}` eran 3 intentos | Es no repetir. Sin `RetryPolicy` siguen siendo 3 |
+| Interfaz `Scheduler` | Es un struct: si la simulabas en pruebas, define la interfaz en tu código |
 | — | `ErrNotFound`, `ErrAlreadyExists` y `Client()` |
 
 Las variables de entorno no cambian.

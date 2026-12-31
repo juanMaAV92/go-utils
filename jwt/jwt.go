@@ -45,7 +45,8 @@ func WithKeyID(kid string) Option {
 	}
 }
 
-// WithPublicKeys accepts tokens signed with other keys too, by their key id. To rotate a
+// WithPublicKeys accepts tokens signed with other keys too, by their key id. The main
+// public key, if there is one, needs WithKeyID. To rotate a
 // key: accept the new one everywhere, sign with it, and once the last token of the old
 // one has expired, remove the old one.
 func WithPublicKeys(pemByKeyID map[string]string) Option {
@@ -112,6 +113,9 @@ func New(privateKeyPEM, publicKeyPEM, issuer string, opts ...Option) (*TokenServ
 	}
 	if _, repeated := s.others[s.keyID]; repeated {
 		return nil, fmt.Errorf("jwt: the key id %q is repeated", s.keyID)
+	}
+	if s.public != nil && s.keyID == "" && len(s.others) > 0 {
+		return nil, errors.New("jwt: WithPublicKeys needs WithKeyID for the main key, or its tokens would be rejected")
 	}
 	if s.private == nil && s.public == nil && len(s.others) == 0 {
 		return nil, errors.New("jwt: a key is required")
@@ -198,10 +202,22 @@ func validate[T any, C interface {
 	if _, err := parser.ParseWithClaims(token, claims, s.key); err != nil {
 		return nil, reject(err)
 	}
-	now := time.Now()
-	if exp, err := claims.GetExpirationTime(); expired && err == nil && exp != nil && !now.Before(exp.Time) {
-		now = exp.Add(-time.Nanosecond) // the last moment in which it was in force
+	err := s.check(claims, time.Now())
+	if errors.Is(err, gojwt.ErrTokenExpired) {
+		// Was it right at the last moment in which it was in force?
+		exp, _ := claims.GetExpirationTime()
+		if other := s.check(claims, exp.Add(-time.Nanosecond)); other != nil || expired {
+			err = other
+		}
 	}
+	if err != nil {
+		return nil, reject(errors.Join(gojwt.ErrTokenInvalidClaims, err))
+	}
+	return claims, nil
+}
+
+// check validates the claims as if it were now.
+func (s *TokenService) check(claims Claims, now time.Time) error {
 	opts := []gojwt.ParserOption{
 		gojwt.WithExpirationRequired(), gojwt.WithLeeway(s.leeway), gojwt.WithTimeFunc(func() time.Time { return now }),
 	}
@@ -211,10 +227,7 @@ func validate[T any, C interface {
 	if s.audience != "" {
 		opts = append(opts, gojwt.WithAudience(s.audience))
 	}
-	if err := gojwt.NewValidator(opts...).Validate(claims); err != nil {
-		return nil, reject(errors.Join(gojwt.ErrTokenInvalidClaims, err))
-	}
-	return claims, nil
+	return gojwt.NewValidator(opts...).Validate(claims)
 }
 
 // key finds the key of a token. It never tries several: that would hide a bad rotation.

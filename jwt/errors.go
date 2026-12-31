@@ -10,7 +10,7 @@ import (
 // ErrInvalid. They do not come from a badly configured service.
 var (
 	ErrInvalid    = errors.New("jwt: invalid token")
-	ErrExpired    = errors.New("jwt: expired token")  // its signature, issuer and audience are right
+	ErrExpired    = errors.New("jwt: expired token")  // everything else is right
 	ErrUnknownKey = errors.New("jwt: unknown key id") // signed with a key that is not here, perhaps retired
 )
 

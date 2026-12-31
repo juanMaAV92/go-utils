@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -38,6 +39,7 @@ type lease struct {
 	expiry   *time.Timer
 	slow     *time.Timer
 	running  bool                    // its handler has not returned
+	deleting bool                    // there is a request to delete it in progress
 	cancel   context.CancelCauseFunc // the one of its handler, once it starts
 	lost     error                   // why it is no longer ours
 	over     bool                    // neither renewed nor deleted any more
@@ -149,6 +151,12 @@ func (c *Consumer) lostBy(l *lease) error {
 	return l.lost
 }
 
+func (c *Consumer) isBeingDeleted(l *lease) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return l.deleting
+}
+
 // keep renews what is in hand until ctx ends.
 func (c *Consumer) keep(ctx context.Context) {
 	tick := time.NewTicker(c.cfg.VisibilityTimeout / 3)
@@ -195,7 +203,11 @@ func (c *Consumer) renew(ctx context.Context, batch []*lease) {
 	out, err := c.client.ChangeMessageVisibilityBatch(request, &awssqs.ChangeMessageVisibilityBatchInput{QueueUrl: &c.cfg.QueueURL, Entries: entries})
 	if err != nil {
 		if ctx.Err() == nil {
-			c.warn(ctx, "sqs.renew", "the messages in hand were not renewed", awsclient.Error("sqs: change visibility", err), "messages", len(batch))
+			log := c.warn
+			if code := awsclient.Code(err); strings.HasPrefix(code, "AccessDenied") {
+				log = c.fail // it does not fix itself: any long message will be lost
+			}
+			log(ctx, "sqs.renew", "the messages in hand were not renewed", awsclient.Error("sqs: change visibility", err), "messages", len(batch))
 		}
 		return
 	}
@@ -209,7 +221,9 @@ func (c *Consumer) renew(ctx context.Context, batch []*lease) {
 	c.mu.Unlock()
 	c.eachFailure(out.Failed, batch, func(l *lease, f types.BatchResultErrorEntry) {
 		if f.SenderFault {
-			c.lose(ctx, l, ErrLeaseLost)
+			if !c.isBeingDeleted(l) { // if it is, that answer tells what happened
+				c.lose(ctx, l, ErrLeaseLost)
+			}
 			return
 		}
 		c.warn(ctx, "sqs.renew", "a message was not renewed", errors.New(aws.ToString(f.Code)), "message_id", aws.ToString(l.msg.MessageId))

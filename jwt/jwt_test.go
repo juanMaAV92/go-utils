@@ -300,3 +300,27 @@ func TestErrors_HideTheToken(t *testing.T) {
 		t.Errorf("the cause is lost: %v", err)
 	}
 }
+
+func TestNew_PublicKeysNeedTheMainID(t *testing.T) {
+	a, b := keys()[0], keys()[1]
+	others := WithPublicKeys(map[string]string{"b": b.public})
+	if _, err := New("", a.public, "me", others); err == nil || !strings.Contains(err.Error(), "WithKeyID") {
+		t.Errorf("the tokens of the main key would be rejected: got %v", err)
+	}
+	if _, err := New("", "", "me", others); err != nil {
+		t.Errorf("without a main key: %v", err)
+	}
+}
+
+func TestValidate_ExpiredAndSomethingElse(t *testing.T) {
+	a := keys()[0]
+	s := service(t, a.private, a.public)
+	c := claims{s.RegisteredClaims(-time.Minute), ""}
+	if _, err := ValidateToken[claims](s, sign(t, s, c)); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrExpired) {
+		t.Errorf("got %v", err)
+	}
+	c.Role = "x"
+	if _, err := ValidateToken[claims](s, sign(t, s, c)); !errors.Is(err, ErrExpired) {
+		t.Errorf("got %v", err)
+	}
+}

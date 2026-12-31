@@ -34,12 +34,14 @@ Sin rechazar los tokens en uso, y esperando a que cada paso esté desplegado en 
 2. **Firmar con la nueva.** Quien firma pasa a `jwt.New(nuevaPrivada, nuevaPública, "auth", jwt.WithKeyID("2027-02"), …)`. Si también valida, conserva la vieja con `WithPublicKeys`.
 3. **Retirar la vieja**, cuando haya vencido el último token que firmó.
 
-Para esto los tokens deben llevar `kid` desde antes. Si hoy no usas `WithKeyID`, agrégalo primero y espera a que venzan los tokens que no lo tienen.
+**Si hoy no usas `WithKeyID`, agrégalo antes, con el mismo id, en quien firma y en quienes validan.** Un validador con llave principal y `WithPublicKeys` pero sin `WithKeyID` no arranca: rechazaría los tokens en uso. Los que no llevan `kid` se comprueban solo con la llave principal, así que espera a que venzan antes de retirarla.
 
 ## Pasar de `security/jwt`
 
 | 2.0.1 | 0.8 |
 |---|---|
 | `security/jwt` | `jwt` |
+| Llaves de menos de 2048 bits | Son un error, igual que un servicio sin ninguna llave |
+| `ValidateTokenIgnoringExpiration` ignoraba también `nbf` y `Validate()` | Ignora solo el vencimiento |
 | Errores solo con texto | `ErrInvalid`, `ErrExpired` y `ErrUnknownKey` |
 | Una sola llave pública | Varias, con `WithPublicKeys`, y audiencia con `WithAudience` |

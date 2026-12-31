@@ -67,7 +67,7 @@ err = consumer.Start(ctx) // hasta que ctx termine
 | `POLL_ERROR_BACKOFF` | `1s` | Espera antes de repetir lo que AWS no hizo |
 | `SHUTDOWN_TIMEOUT` | `30s` | Plazo para terminar lo empezado |
 
-Si tus manejadores son muy cortos y quieres más velocidad, sube `WORKER_POOL_SIZE`: cada lugar espera un viaje a AWS entre un mensaje y el siguiente. Con mensajes acumulados hay hasta 10 peticiones a la vez; en reposo, una.
+Si tus manejadores son muy cortos y quieres más velocidad, sube `WORKER_POOL_SIZE`: cada lugar espera un viaje a AWS entre un mensaje y el siguiente. Con mensajes acumulados hay hasta 10 peticiones a la vez; tras un rato sin mensajes, una.
 
 ### Colas FIFO
 
@@ -77,7 +77,7 @@ Un mensaje que falla **detiene su grupo** hasta que se procesa o llega a la cola
 
 ### Apagado
 
-Cuando `ctx` termina deja de recibir, espera `SHUTDOWN_TIMEOUT`, cancela lo que falte con `ErrShutdown` y le da 5 s más. `Start` devuelve `nil` si todo terminó y `ErrShutdown` si no, aunque un manejador no obedezca. Lo cancelado vuelve a la cola al instante, salvo lo que siga corriendo.
+Cuando `ctx` termina deja de recibir, espera `SHUTDOWN_TIMEOUT`, cancela lo que falte con `ErrShutdown` y le da 5 s más. `Start` devuelve `nil` si todo terminó y `ErrShutdown` si no, aunque un manejador no obedezca. Lo cancelado vuelve a la cola al instante, salvo lo que siga corriendo. Si SQS estaba entregando un mensaje justo al empezar el apagado, puede tardar `VISIBILITY_TIMEOUT` en volver.
 
 El plazo de tu orquestador debe ser mayor que esa suma. En ECS, `stopTimeout` es de 30 s por defecto: súbelo o baja `SHUTDOWN_TIMEOUT`.
 
@@ -88,7 +88,7 @@ Junto a un `web.Server`, el consumidor se detiene antes de cerrar la base de dat
 | | |
 |---|---|
 | Productor | `sqs:SendMessage` |
-| Consumidor | `sqs:ReceiveMessage`, `sqs:DeleteMessage` y `sqs:ChangeMessageVisibility` (**nuevo**: sin él los mensajes largos se repiten) |
+| Consumidor | `sqs:ReceiveMessage`, `sqs:DeleteMessage` y `sqs:ChangeMessageVisibility` (**nuevo**: sin él, un mensaje que tarda más que `VISIBILITY_TIMEOUT` se cancela y no se completa nunca) |
 
 Si la cola está cifrada con una llave propia de KMS: `kms:Decrypt`, y `kms:GenerateDataKey` para enviar.
 
@@ -105,5 +105,8 @@ Si la cola está cifrada con una llave propia de KMS: `kms:Decrypt`, y `kms:Gene
 | Valores fuera de rango, corregidos en silencio | Error en `NewConsumer`, con todos juntos |
 | `Start` devolvía `ctx.Err()` | `nil` si terminó bien |
 | Un `panic` terminaba el proceso | Es un error de ese mensaje |
-| `BatchResult.Failed` | Cada fallo con su posición, código y razón |
+| `BatchResult.FailedIds` | `BatchResult.Failed`: cada fallo con su posición, código y razón |
+| Permisos: recibir y borrar | También `sqs:ChangeMessageVisibility` |
+| Interfaces `Producer` y `Consumer` | Son structs: si las simulabas en pruebas, define la interfaz en tu código |
+| `WAIT_TIME_SECONDS=0` | No hay equivalente: lo mínimo es `1s` |
 | FIFO pedía de a 10 | De a 1; `MAX_MESSAGES` mayor es un error |

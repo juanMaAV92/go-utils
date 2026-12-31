@@ -178,6 +178,12 @@ func (c *Consumer) warn(ctx context.Context, step, message string, err error, fi
 	}
 }
 
+func (c *Consumer) fail(ctx context.Context, step, message string, err error, fields ...any) {
+	if c.log != nil {
+		c.log.Error(ctx, step, message, append(fields, "consumer", c.name, "error", err.Error())...)
+	}
+}
+
 // Start receives and processes messages until ctx ends, and then waits for what was
 // started, up to ShutdownTimeout and 5 s more. It returns nil if all of it finished, and
 // ErrShutdown if not: even if a handler ignores that it was cancelled. It can be called
@@ -308,9 +314,7 @@ func (c *Consumer) receive(ctx, work context.Context) int {
 		go c.process(work, l)
 	}
 	if err != nil {
-		if c.log != nil {
-			c.log.Error(ctx, "sqs.receive", "failed, trying again later", "consumer", c.name, "wait", c.cfg.PollErrorBackoff.String(), "error", err.Error())
-		}
+		c.fail(ctx, "sqs.receive", "failed, trying again later", err, "wait", c.cfg.PollErrorBackoff.String())
 		select {
 		case <-ctx.Done():
 		case <-time.After(c.cfg.PollErrorBackoff):
@@ -343,8 +347,8 @@ var errGoexit = errors.New("sqs: the handler ended its goroutine")
 func (c *Consumer) process(ctx context.Context, l *lease) {
 	err := errGoexit
 	defer func() {
-		if errors.Is(err, errGoexit) && c.log != nil {
-			c.log.Error(ctx, "sqs.process", "failed", "consumer", c.name, "message_id", aws.ToString(l.msg.MessageId), "error", err.Error())
+		if errors.Is(err, errGoexit) {
+			c.fail(ctx, "sqs.process", "failed", err, "message_id", aws.ToString(l.msg.MessageId))
 		}
 		c.finish(ctx, l, err)
 	}()

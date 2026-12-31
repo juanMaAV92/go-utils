@@ -32,12 +32,18 @@ func (c *Consumer) flush(ctx context.Context) {
 		n := min(len(c.done), maxBatch)
 		batch := slices.Clone(c.done[:n])
 		c.done = slices.Delete(c.done, 0, n)
+		for _, l := range batch {
+			l.deleting = true
+		}
 		c.deletions++
 		c.wg.Go(func() {
 			c.delete(ctx, batch)
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			c.deletions--
+			for _, l := range batch {
+				l.deleting = false
+			}
 			c.flush(ctx)
 		})
 	}

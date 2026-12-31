@@ -15,10 +15,10 @@ var (
 )
 
 func translate(operation string, err error) error {
-	switch awsclient.Code(err) {
-	case "ResourceNotFoundException":
+	switch code := awsclient.Code(err); {
+	case code == "ResourceNotFoundException":
 		return ErrNotFound
-	case "ConflictException":
+	case code == "ConflictException" && operation == "create": // if not, two changes at once
 		return ErrAlreadyExists
 	}
 	return awsclient.Error("scheduler: "+operation, err)
