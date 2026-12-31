@@ -565,3 +565,19 @@ func TestDo_Tracing(t *testing.T) {
 		t.Error("the token is in the span")
 	}
 }
+
+func TestDo_Verbs(t *testing.T) {
+	var got string
+	c := New(nil, WithTransport(transport(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + string(b)
+		return reply(200, ""), nil
+	})))
+	for method, call := range map[string]func(context.Context, string, any, ...RequestOption) (*Response, error){
+		"POST": c.Post, "PUT": c.Put, "PATCH": c.Patch, "DELETE": c.Delete,
+	} {
+		if _, err := call(t.Context(), "http://h/", "b"); err != nil || got != method+" b" {
+			t.Errorf("%s: got %q, %v", method, got, err)
+		}
+	}
+}

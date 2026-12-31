@@ -355,3 +355,14 @@ func TestToRequestOptions_SkipsEmpty(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestGetters(t *testing.T) {
+	ctx := WithIdentity(context.Background(), &Identity{UserCode: "u", Email: "a@x.com", Roles: []string{"r1", "r2"}, Permissions: []string{"p1", "p2"}})
+	if GetUserCode(ctx) != "u" || GetEmail(ctx) != "a@x.com" || GetRolesString(ctx) != "r1,r2" || GetPermissionsString(ctx) != "p1,p2" || len(GetRoles(ctx)) != 2 || len(GetPermissions(ctx)) != 2 {
+		t.Error("a getter does not match the identity")
+	}
+	ctx = context.Background()
+	if GetUserCode(ctx)+GetEmail(ctx)+GetRolesString(ctx)+GetPermissionsString(ctx) != "" || GetRoles(ctx) != nil || GetPermissions(ctx) != nil {
+		t.Error("without identity everything is empty")
+	}
+}

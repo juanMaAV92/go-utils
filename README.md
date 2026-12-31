@@ -29,14 +29,32 @@ Requiere Go 1.26+.
 
 > La 0.8 todavía no tiene tag: `go get` instala la última versión publicada, no lo que describe esta rama. La API puede cambiar hasta que salga.
 
-El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-utils/v2`. Lo que cambia en el núcleo:
+El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-utils/v2`. Lo que cambia:
 
+- **web** (nuevo) — servidor sobre `net/http`, sin framework: handlers que devuelven `error`, middlewares, rutas de salud y apagado ordenado.
+- **httpclient** — ahora sobre `net/http`, sin Resty. Reintenta solo lo que es seguro repetir, decodifica JSON con tipos y ningún error muestra la URL ni el cuerpo.
+- **soap** (nuevo) — cliente SOAP 1.1 con faults, adjuntos MTOM y errores que dicen si la operación pudo haberse ejecutado.
+- **identity** — middleware estándar, para `web`, Echo o cualquier router.
 - **redact** (nuevo) — oculta credenciales en textos, structs y cuerpos JSON. El `logger` lo aplica a cada línea.
 - **retry**, **saga** y **pagination** (nuevos) — reintentos con espera creciente, pasos con compensación y paginación por página o por cursor.
 - **env** — `Load[T]` llena un struct desde las variables de entorno y reporta todos los errores juntos.
 - **errors** — `WithCause` conserva el error original para los logs sin mostrarlo al cliente.
 - **telemetry** — el muestreo siempre respeta la decisión del servicio que llama.
 - **pointers** — se retiró `Pointer`: Go 1.26 permite `new(valor)`.
+
+### Pasar de la 2.0.1
+
+| Antes | Ahora |
+|---|---|
+| `go-utils/v2/...` | `go-utils/...` |
+| `middleware/identity` | `identity`. `Middleware` y `RequireCapability` son `func(http.Handler) http.Handler`; en Echo, `echo.WrapMiddleware(...)` |
+| `testutil/http` | `testutil` |
+| `testutil/echo` | `web/echoadapter/echotest` |
+| `errors/echo`, `e.HTTPErrorHandler = echoerr.HTTPErrorHandler` | `web/echoadapter`, `e.HTTPErrorHandler = echoadapter.HTTPErrorHandler(log)` |
+| `httpclient.Response.Headers["X"]` | `Headers.Get("X")`: es un `http.Header` |
+| `httpclient.WithRetryCount` reintentaba todo | `POST` y `PATCH` necesitan `WithRetrySafe()` |
+| `httpclient` guardaba las cookies | Solo con `WithCookieJar(jar)` |
+| Respuestas sin límite en `httpclient` | 64 MiB; se cambia con `WithMaxResponseBytes` |
 
 ---
 
@@ -47,7 +65,7 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | Paquete | Descripción |
 |---|---|
 | [`env`](env/) | Parseo de variables de entorno con conversión de tipos y valores seguros por defecto |
-| [`errors`](errors/) | Respuestas estructuradas de error HTTP; `errors/echo` para el handler de errores de Echo |
+| [`errors`](errors/) | Respuestas estructuradas de error HTTP |
 | [`logger`](logger/) | Logger estructurado basado en `log/slog` con inyección automática de trazas/spans de OTel |
 | [`redact`](redact/) | Oculta credenciales en textos, structs y cuerpos JSON |
 | [`retry`](retry/) | Reintentos con espera creciente, variación aleatoria y respeto del contexto |
@@ -56,8 +74,9 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | [`telemetry`](telemetry/) | Inicialización del SDK de OpenTelemetry (exportador OTLP, sampler y recurso base) |
 | [`validator`](validator/) | Wrapper de `go-playground/validator` que retorna respuestas estructuradas de error |
 | [`pointers`](pointers/) | Helpers genéricos para punteros (`Value[T]`, `FirstNonNil`) |
-| [`timeutil`](timeutil/) | Utilidades para formateo de fechas y conversión a punteros |
-| [`httpclient`](httpclient/) | Cliente HTTP (Resty) con propagación de trazas OTel y políticas de reintento |
+| [`timeutil`](timeutil/) | Utilidades para fechas: tipo `Date` (`AAAA-MM-DD`), formateo y conversión a punteros |
+| [`httpclient`](httpclient/) | Cliente HTTP con JSON tipado, reintentos seguros, trazas y logs sin credenciales |
+| [`soap`](soap/) | Cliente SOAP 1.1 con faults y adjuntos MTOM |
 | [`security/jwt`](security/jwt/) | Generación y validación de tokens JWT RS256 con claims genéricos |
 
 ### Infraestructura
@@ -76,13 +95,14 @@ El módulo se importa sin sufijo: `github.com/juanMaAV92/go-utils`, no `.../go-u
 | [`messaging/sns`](messaging/sns/) | Productor SNS con propagación de contexto de trazas W3C en atributos |
 | [`messaging/scheduler`](messaging/scheduler/) | EventBridge Scheduler: ejecuciones únicas de Lambda, ventanas flexibles y política de reintento |
 
-### Middleware y Testing
+### Servidor y pruebas
 
 | Paquete | Descripción |
 |---|---|
-| [`middleware/identity`](middleware/identity/) | Middleware para Echo que propaga la identidad del usuario desde headers HTTP; helpers de RBAC |
-| [`testutil/echo`](testutil/echo/) | Helpers para pruebas table-driven de handlers Echo (`PrepareContext`, `ToJSONString`) |
-| [`testutil/http`](testutil/http/) | Helpers de pruebas HTTP agnósticos del framework (`AssertStatus`, `AssertJSONField`, `DecodeJSON`) |
+| [`web`](web/) | Servidor HTTP sobre `net/http`: rutas, errores, middlewares, lectura de cuerpo y query, salud y apagado ordenado |
+| [`web/echoadapter`](web/echoadapter/) | Errores de esta librería en Echo. Es el único paquete que importa Echo, con [`echotest`](web/echoadapter/echotest/) para las pruebas |
+| [`identity`](identity/) | Identidad del usuario desde las cabeceras del gateway, con permisos y roles |
+| [`testutil`](testutil/) | Ayudas para probar cualquier `http.Handler` (`AssertStatus`, `AssertJSONField`, `DecodeJSON`) |
 
 ---
 
